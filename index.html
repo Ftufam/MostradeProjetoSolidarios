@@ -513,7 +513,7 @@ const myEmail=()=>String(AU.user?.email||'').toLowerCase();
 const authOk=()=>!!(AU.user&&AU.user.emailVerified);
 const isEmail=e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e||'').trim());
 async function authInit(){const base=`https://www.gstatic.com/firebasejs/${FBV}/`;const[A,U]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js')]);
-  AU.U=U;const c0=Object.assign({},FB_CFG);delete c0.emu;const app=A.initializeApp(c0);AU.auth=U.getAuth(app);AU.auth.languageCode='pt-BR';
+  AU.U=U;AU.A=A;const c0=Object.assign({},FB_CFG);delete c0.emu;const app=A.initializeApp(c0);AU.auth=U.getAuth(app);AU.auth.languageCode='pt-BR';
   if(FB_CFG.emu)U.connectAuthEmulator(AU.auth,FB_CFG.emu,{disableWarnings:true});
   try{await U.getRedirectResult(AU.auth)}catch(e){S.authMsg=authMsg(e)}
   await new Promise(r=>{let first=true;U.onAuthStateChanged(AU.auth,u=>{if(first){first=false;AU.user=u;r();return}
@@ -536,7 +536,7 @@ function dbUrl(){let u=DB_URL;const m=location.hash.match(/db=([^&]+)/);if(!u&&m
   u=(u||'').trim().replace(/\/+$/,'').replace(/\.json$/,'');return /^https?:\/\/[^\s"'<>]+$/.test(u)?u:''}
 function fbAdapter(root,opt={}){
   /* dados de trabalho em /mostra_ps; professor em /mostra_ps_prof; arquivos e histórico em /mostra_ps_arq */
-  const area=p=>{const k=p.split('/')[0];return k==='evals'||k==='arquivo_prof'||k==='codes'||k==='pcodes'||k==='roster'?'mostra_ps_prof':k==='arquivo'||k==='arquivo_files'||k==='hist'?'mostra_ps_arq':'mostra_ps'};
+  const area=p=>{const k=p.split('/')[0];return k==='evals'||k==='arquivo_prof'||k==='codes'||k==='pcodes'||k==='roster'||k==='aval'?'mostra_ps_prof':k==='arquivo'||k==='arquivo_files'||k==='hist'?'mostra_ps_arq':'mostra_ps'};
   const[rb,rq]=String(root).split('?');
   const url=async(p,force)=>{const ps=new URLSearchParams(rq||'');if(AUTH()&&AU.user){const tk=await authToken(force);if(tk)ps.set('auth',tk)}const q=ps.toString();return rb+'/'+p+'.json'+(q?'?'+q:'')};
   const req=async(m,p,body)=>{let r;for(let k=0;k<2;k++){try{r=await fetch(await url(area(p)+'/'+p,k>0),{method:m,body:body===undefined?undefined:JSON.stringify(body)})}catch(e){S.fbOk=false;renderStatus();throw{code:'unavailable'}}
@@ -556,7 +556,7 @@ function fbAdapter(root,opt={}){
       es.addEventListener('cancel',()=>{try{es.close()}catch(e){}st.denied=true;st.ready=true;fire()});
       es.onerror=()=>{S.fbOk=false;renderStatus()};es.onopen=()=>{S.fbOk=true;renderStatus()}};
     st.open(false);if(AUTH()&&AU.user)st.iv=setInterval(()=>st.open(true),45*60000);return st}
-  const watch=(p,emit)=>{const parts=p.split('/'),dep=opt.fine?(['teams','msgs','ativ2','mt'].includes(parts[0])&&parts.length>1?2:1):0,name=dep?area(p)+'/'+parts.slice(0,dep).join('/'):area(p),ks=parts.slice(dep),st=stream(name);let last;
+  const watch=(p,emit)=>{const parts=p.split('/'),dep=opt.fine?(['teams','msgs','ativ2','mt','aval_rasc','pareceres'].includes(parts[0])&&parts.length>1?2:1):0,name=dep?area(p)+'/'+parts.slice(0,dep).join('/'):area(p),ks=parts.slice(dep),st=stream(name);let last;
     const f=()=>{let v=st.cache;for(const k of ks){v=v&&typeof v==='object'?v[k]:undefined}if(v===undefined)v=null;const j=JSON.stringify(v);if(j===last)return;last=j;emit(v===null?null:JSON.parse(j))};
     st.subs.push(f);if(st.ready)f();return()=>{const i=st.subs.indexOf(f);if(i>=0)st.subs.splice(i,1)}};
   return{doc:p=>({get:async()=>{const v=await req('GET',p);return{exists:v!=null,data:()=>v}},set:d=>req('PUT',p,d),update:d=>req('PATCH',p,d),delete:()=>req('DELETE',p),onSnapshot:n=>watch(p,c=>n({exists:c!=null,data:()=>c}))}),
@@ -859,7 +859,8 @@ async function boot(){
     try{await authInit()}catch(e){S.authErr=String(e&&e.message||e)}
     const em=myEmail();S.isProf=authOk()&&PROF_EMAILS.map(x=>x.toLowerCase()).includes(em);
     if(authOk()&&!S.isProf){try{const r=await fbAdapter(u).doc('roster/'+ekey(em)).get();S.member=!!r.exists;S.rosterNome=(r.data()||{}).nome||''}catch(e){S.member=false}}
-    S.full=!!(S.isProf||S.member);{let go=null;try{go=sessionStorage.getItem('ms_go');sessionStorage.removeItem('ms_go')}catch(e){}if(AU.user&&!S.full)S.view='equipe';else if(go&&AU.user)S.view=S.isProf?'prof':'equipe'}S.db=fbAdapter(u,{fine:!S.isProf});subscribe();if(S.isProf)subEvals();
+    if(AU.user&&!S.isProf&&!S.member){try{const r=await fbAdapter(u).doc('aval/'+ekey(em)).get();const a=r.exists?r.data():null;S.isAval=!!(a&&(a.criado||AU.user.emailVerified));S.avalNome=a?.nome||''}catch(e){S.isAval=false}}
+    S.full=!!(S.isProf||S.member);{let go=null;try{go=sessionStorage.getItem('ms_go');sessionStorage.removeItem('ms_go')}catch(e){}if(AU.user&&S.isAval)S.view='aval';else if(AU.user&&!S.full)S.view='equipe';else if(go&&AU.user)S.view=S.isProf?'prof':'equipe'}S.db=fbAdapter(u,{fine:!S.isProf});subscribe();if(S.isProf)subEvals();
     S.ready=true;render();return}
   if(!S.hosted){const u=dbUrl();
     if(u){S.fb=true;S.fbUrl=u;S.db=fbAdapter(u);try{S.isProf=sessionStorage.getItem('mostra_ps_prof')==='1'}catch(e){}subscribe();if(S.isProf)subEvals()}
@@ -879,7 +880,8 @@ const objs=v=>{const m={};Object.entries(v||{}).forEach(([k,x])=>{if(x&&typeof x
 function subTeam(tid){const db=S.db;S.subT[tid]=[
   db.doc('teams/'+tid).onSnapshot(s=>{if(!s.exists){delete S.shared[tid];softRender();return}const t=clone(s.data());t.id=tid;const old=S.shared[tid],dk=dirty[tid];if(old&&dk&&dk.size)dk.forEach(k=>t[k]=old[k]);S.shared[tid]=t;lkSync(t);if(S.teamId===tid)monitorSoon(tid,4000);softRender()}),
   db.doc('msgs/'+tid).onSnapshot(s=>{if(s.exists)S.msgs[tid]=clone(s.data());else delete S.msgs[tid];softRender()}),
-  pollDoc('ativ2/'+tid,v=>{(S.ativ||={})[tid]=v||{};softRender()},60000)]}
+  pollDoc('ativ2/'+tid,v=>{(S.ativ||={})[tid]=v||{};softRender()},60000),
+  pollDoc('pareceres/'+tid,v=>{(S.par||={})[tid]=v||{};softRender()},60000)]}
 function subStudent(){const db=S.db;S.subT={};
   /* aluno: lê só a própria equipe (ao vivo) e, das outras, apenas o resumo do dashboard e a impressão digital da similaridade */
   pollDoc('config/edital',v=>{S.cfgDoc=v;S.cfgReady=true;softRender()},60000);
@@ -890,12 +892,17 @@ function subStudent(){const db=S.db;S.subT={};
   pollDoc('resumo',v=>{S.resumo=objs(v);softRender()},60000);
   pollDoc('fp',v=>{S.fp=objs(v);softRender()},300000);
   pollDoc('mt/'+ekey(myEmail()),v=>{const m=v||{};for(const tid in m)if(!S.subT[tid])subTeam(tid);S.myT=m;S.mtReady=true;softRender()},30000)}
-function subscribe(){const db=S.db;if(S.auth&&S.full&&!S.isProf){subStudent();return}if(S.auth&&!S.full){
+function subAval(){const db=S.db;/* avaliador: poucas conexões abertas (uma só ao vivo, para as equipes) */
+  pollDoc('config/edital',v=>{S.cfgDoc=v;S.cfgReady=true;softRender()},60000);pollDoc('public',v=>{S.pub=objs(v);softRender()},120000);pollDoc('resumo',v=>{S.resumo=objs(v);softRender()},120000);
+  db.collection('teams').onSnapshot(s=>{const m={};s.docs.forEach(d=>{const t=clone(d.data());t.id=d.id;m[d.id]=t});S.shared=m;softRender()},dbErr);
+  pollDoc('aval_rasc/'+ekey(myEmail()),v=>{const x=v||{},R0=S.rasc||{};Object.keys(avDirty).forEach(id=>{if(R0[id])x[id]=R0[id]});Object.keys(R0).forEach(id=>{if(!x[id])x[id]=R0[id]});S.rasc=x;softRender()},300000)}
+function subscribe(){const db=S.db;if(S.auth&&S.full&&!S.isProf){subStudent();return}if(S.auth&&S.isAval){subAval();return}if(S.auth&&!S.full){
     db.doc('config/edital').onSnapshot(s=>{S.cfgDoc=s.exists?clone(s.data()):null;S.cfgReady=true;if(S.draft&&!S.draftDirty)S.draft=null;softRender()},dbErr);
     db.collection('public').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.pub=m;softRender()},dbErr);
     db.collection('arquivo_idx').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.arqIdx=m;softRender()},dbErr);
     db.collection('legado').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.legado=m;softRender()},dbErr);
-    pollDoc('resumo',v=>{S.resumo=objs(v);softRender()},60000);return}{
+    pollDoc('resumo',v=>{S.resumo=objs(v);softRender()},60000);
+    return}{
     db.doc('config/edital').onSnapshot(s=>{S.cfgDoc=s.exists?clone(s.data()):null;S.cfgReady=true;if(S.draft&&!S.draftDirty)S.draft=null;softRender()},dbErr);
     db.collection('teams').onSnapshot(s=>{const m={};s.docs.forEach(d=>{const t=clone(d.data());t.id=d.id;const old=S.shared[d.id],dk=dirty[d.id];
         if(old&&dk&&dk.size)dk.forEach(k=>t[k]=old[k]);m[d.id]=t});
@@ -906,7 +913,7 @@ function subscribe(){const db=S.db;if(S.auth&&S.full&&!S.isProf){subStudent();re
     db.collection('arquivo_idx').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.arqIdx=m;softRender()},dbErr);
     db.collection('arquivo_txt').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());S.arqTxt=m;shCache.clear();if(S.isProf)monitorAllSoon();else if(S.teamId)monitorSoon(S.teamId,4000);softRender()},dbErr);
     db.collection('legado').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.legado=m;softRender()},dbErr);
-    if(S.auth&&S.isProf){db.doc('mt').onSnapshot(s=>{S.mt=s.exists?clone(s.data()):{};syncAllSoon()},dbErr);db.collection('resumo').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.resumo=m;syncAllSoon()},dbErr);db.collection('fp').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.fp=m;syncAllSoon()},dbErr)}
+    if(S.auth&&S.isProf){db.collection('pareceres').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.par=m;softRender()},dbErr);db.doc('aval').onSnapshot(s=>{S.avals=s.exists?clone(s.data()):{};softRender()},dbErr);db.doc('mt').onSnapshot(s=>{S.mt=s.exists?clone(s.data()):{};syncAllSoon()},dbErr);db.collection('resumo').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.resumo=m;syncAllSoon()},dbErr);db.collection('fp').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.fp=m;syncAllSoon()},dbErr)}
   }}
 function dbErr(e){if(e&&e.code==='revoked'){S.db=null;toast('A conexão com o banco compartilhado foi encerrada.');render()}}
 async function saveFile(name,text){
@@ -1125,10 +1132,10 @@ function renderStatus(){const c=cfg();
   const mode=!S.ready?'Conectando…':S.fb?(S.fbOk===false?'Sem conexão com o banco de dados':'Banco de dados conectado'):S.db?(S.readOnly?'Somente leitura; suas edições ficam neste navegador':'Banco compartilhado ativo'):'Modo local: dados só neste navegador';
   const sv={ok:'Tudo salvo',pend:'Salvando…',err:'Falha ao salvar; tentando de novo'}[S.save];
   $('#h-status').innerHTML=`<b>${esc(mode)}</b><br>${esc(sv)}${S.auth?`<br>${AU.user?`${esc(myEmail())} <button class="lnk" data-act="lg-out">Sair</button>`:'<button class="lnk" data-act="go-login">Entrar</button>'}`:''}`}
-function renderNav(){const items=[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe']];items.push(['arq','Edições anteriores']);if(S.isProf||(S.fb&&!S.auth))items.push(['prof','Área do professor']);
+function renderNav(){const items=S.isAval?[['edital','Edital'],['aval','Área dos avaliadores']]:[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe'],['arq','Edições anteriores']];if(!S.isAval&&S.auth&&!(AU.user&&S.full&&!S.isProf))items.push(['aval','Área dos avaliadores']);if(S.isProf||(S.fb&&!S.auth))items.push(['prof','Área do professor']);
   $('#nav').innerHTML=items.map(([k,l])=>`<button data-act="view" data-v="${k}" ${S.view===k?'aria-current="page"':''}>${ic(NAVI[k])}<span>${l}</span></button>`).join('')}
 function render(){renderStatus();renderNav();const a=$('#app');const y=window.scrollY;
-  a.innerHTML=S.view==='prof'&&S.isProf?vProf():S.view==='equipe'?vEquipe():S.view==='arq'?vArq():S.view==='dash'?vDash():vEdital();window.scrollTo(0,y);hydrate();profLock();stuLock();fixFiles()}
+  if(S.isAval&&!['edital','aval'].includes(S.view))S.view='aval';a.innerHTML=S.view==='aval'?vAval():S.view==='prof'&&S.isProf?vProf():S.view==='equipe'?vEquipe():S.view==='arq'?vArq():S.view==='dash'?vDash():vEdital();window.scrollTo(0,y);hydrate();profLock();stuLock();fixFiles()}
 
 function fixFiles(){$$('#app input[type=file]').forEach(fi=>{if(fi.hidden||fi.dataset.fx)return;fi.dataset.fx=1;fi.style.display='none';const w=document.createElement('span');w.className='fileline';
   w.innerHTML=`<button type="button" class="btn ghost sm">${fi.multiple?'Escolher arquivos':'Escolher arquivo'}</button><span class="small muted">Nenhum arquivo escolhido</span>`;fi.after(w);
@@ -1161,8 +1168,8 @@ const ICP={clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',users
  cal:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
  sprout:'<path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/>'};
 const ic=n=>ICP[n]?`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICP[n]}</svg>`:'';
-const NAVI={edital:'file',dash:'chart',equipe:'users',arq:'archive',prof:'cap'};
-const TABI={qual:'checks',turma:'users',hist:'clock',cadastro:'card',checklist:'checks',part:'pie',projeto:'pen',m2:'slides',doc:'send',sim:'scan',msgs:'msg',cfg:'sliders',equipes:'users',aval:'star',res:'trophy',leg:'book',fim:'flag',dados:'db'};
+const NAVI={edital:'file',dash:'chart',equipe:'users',arq:'archive',prof:'cap',aval:'star'};
+const TABI={qual:'checks',pareceres:'star',avals:'star',turma:'users',hist:'clock',cadastro:'card',checklist:'checks',part:'pie',projeto:'pen',m2:'slides',doc:'send',sim:'scan',msgs:'msg',cfg:'sliders',equipes:'users',aval:'star',res:'trophy',leg:'book',fim:'flag',dados:'db'};
 function kpiIcon(l){l=l.toLowerCase();return ic(/equipes|integrantes/.test(l)?'users':/inscri/.test(l)?'check':/roteiro/.test(l)?'pen':/checklist/.test(l)?'checks':/solicitado/.test(l)?'coins':/contrapartida/.test(l)?'heart':/fora das regras/.test(l)?'alert':/prazo/.test(l)?'cal':/versões finais/.test(l)?'flag':'star')}
 /* planta que cresce com o projeto: 0 semente, 1 broto, 2 muda, 3 árvore, 4 árvore florida */
 function plantStage(t){const p=progress(t);return t.homol||t.final||t.envio||p>=95?4:p>=65?3:p>=35?2:p>=10?1:0}
@@ -1268,6 +1275,7 @@ function rulesObj(){const em=PROF_EMAILS.map(e=>e.toLowerCase());
   const SIG="auth != null && auth.token.email_verified == true",K="auth.token.email.toLowerCase().replace('.', ',')";
   const PROF="("+SIG+" && ("+em.map(e=>"auth.token.email.toLowerCase() == '"+e+"'").join(' || ')+"))";
   const TURMA="("+SIG+" && root.child('mostra_ps_prof/roster/' + "+K+").exists())";
+  const AVAL="(auth != null && root.child('mostra_ps_prof/aval/' + "+K+").exists() && (auth.token.email_verified == true || root.child('mostra_ps_prof/aval/' + "+K+" + '/criado').val() == true))";
   const MEMB=tid=>"root.child('mostra_ps/teams/' + "+tid+" + '/acl/' + "+K+").exists()";
   return{rules:{".read":false,".write":false,
     mostra_ps:{".read":PROF,".write":PROF,
@@ -1275,11 +1283,13 @@ function rulesObj(){const em=PROF_EMAILS.map(e=>e.toLowerCase());
       resumo:{".read":true,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       fp:{".read":TURMA,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       mt:{$k:{".read":SIG+" && $k == "+K,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}}},
-      teams:{$tid:{".read":TURMA+" && data.child('acl/' + "+K+").exists()",".write":PROF+" || ("+TURMA+" && newData.exists() && (data.exists() ? data.child('acl/' + "+K+").exists() : newData.child('acl/' + "+K+").exists()))",
+      aval_rasc:{$k:{".read":AVAL+" && $k == "+K,".write":AVAL+" && $k == "+K}},
+      pareceres:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$k:{".read":AVAL+" && $k == "+K,".write":AVAL+" && $k == "+K}}},
+      teams:{".read":AVAL,$tid:{".read":TURMA+" && data.child('acl/' + "+K+").exists()",".write":PROF+" || ("+TURMA+" && newData.exists() && (data.exists() ? data.child('acl/' + "+K+").exists() : newData.child('acl/' + "+K+").exists()))",
         homol:{at:{".validate":PROF+" || newData.val() == data.val()"}}}},
       msgs:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$mid:{".write":PROF+" || ("+TURMA+" && !data.exists() && "+MEMB('$tid')+" && (newData.child('from').val() == 'team' || newData.child('from').val() == 'sys'))"}}},
       ativ2:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$k:{".write":PROF+" || ("+TURMA+" && $k == "+K+" && "+MEMB('$tid')+")"}}}},
-    mostra_ps_prof:{".read":PROF,".write":PROF,roster:{$k:{".read":SIG+" && $k == "+K}}},
+    mostra_ps_prof:{".read":PROF,".write":PROF,roster:{$k:{".read":SIG+" && $k == "+K}},aval:{$k:{".read":"auth != null && $k == "+K}}},
     mostra_ps_arq:{".read":PROF,".write":PROF,arquivo:{".read":true},
       arquivo_files:{$fid:{".read":true,".write":PROF+" || ("+TURMA+" && (data.exists() ? root.child('mostra_ps/teams/' + data.child('t').val() + '/acl/' + "+K+").exists() : root.child('mostra_ps/teams/' + newData.child('t').val() + '/acl/' + "+K+").exists()))"}},
       hist:{$tid:{$eid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+" && (data.exists() ? data.child('by').val() == "+K+" && now - data.child('t0').val() < 7200000 : newData.child('by').val() == "+K+"))",
@@ -1346,7 +1356,7 @@ function vResultadoPub(r){return`<div class="panel"><h3>Resultado final, publica
 
 /* ============ área da equipe ============ */
 function vEquipe(){let t=cur();if(t&&S.auth&&!S.isProf&&!isMember(t)){S.teamId=null;t=null}if(!t||(S.auth&&!S.full))return vEquipeLista();norm(t);if(!LKP[t.id]){lkSync(t);LKP[t.id]=1}const c=cfg(),ph=phase(c),[st,cl]=statusTeam(t);
-  const tabs=[['cadastro','Cadastro'],['checklist','Checklist'],['part','Participação'],['projeto','Projeto (Modelo 1)'],['qual','Diagnóstico'],['m2','Apresentação (Modelo 2)'],['doc','Revisar e inscrever'],['sim','Similaridade'],['msgs','Mensagens'],...(S.isProf?[['hist','Histórico']]:[])];const me=S.isProf?'prof':'team',nu=unread(t.id,me);if(S.tab==='msgs')markSeen(t.id,me);
+  const tabs=[['cadastro','Cadastro'],['checklist','Checklist'],['part','Participação'],['projeto','Projeto (Modelo 1)'],['qual','Diagnóstico'],['m2','Apresentação (Modelo 2)'],['doc','Revisar e inscrever'],['sim','Similaridade'],['pareceres','Pareceres'],['msgs','Mensagens'],...(S.isProf?[['hist','Histórico']]:[])];const me=S.isProf?'prof':'team',nu=unread(t.id,me);if(S.tab==='msgs')markSeen(t.id,me);
   const lock=!canEditProj();
   const msg={elab:`Inscrições abertas até ${c.hrInscricao} de ${fdate(c.dtInscricao)}.`,analise:'Prazo de inscrição encerrado. Os projetos estão com os avaliadores até a defesa.',revisao:`Período de revisão: ajuste o projeto com o feedback e entregue a versão final até ${fdate(c.dtFinal)}.`,fim:'Chamada encerrada.'}[ph];
   const fb=pub().feedback?.by?.[t.id];
@@ -1360,7 +1370,7 @@ function vEquipe(){let t=cur();if(t&&S.auth&&!S.isProf&&!isMember(t)){S.teamId=n
   ${S.isProf&&S.asProf?`<div class="note violet"><span class="live">Acompanhamento ao vivo</span> ${S.profEdit?'<strong>Edição habilitada:</strong> o que você alterar é gravado no projeto da equipe.':'Você está vendo esta equipe em modo leitura. O checklist e o projeto se atualizam sozinhos sempre que a equipe salva.'} <button class="btn ${S.profEdit?'':'gold'} sm" data-act="prof-edit">${S.profEdit?'Voltar ao modo leitura':'Habilitar edição'}</button> <button class="btn ghost sm" data-act="view" data-v="prof">Voltar ao painel</button></div>`:''}
   ${nu&&S.tab!=='msgs'?`<div class="note"><strong>${(()=>{const sv=LS.seen[(S.isProf?'p:':'')+t.id]||0,u=msgList(t.id).filter(m=>m.from!==me&&m.at>sv);return u.length&&u.every(m=>m.from==='sys')?'Alerta automático de similaridade com projeto de edição anterior.':S.isProf?'A equipe respondeu.':'Nova mensagem do professor.'})()}</strong> <button class="btn gold sm" data-act="tab" data-v="msgs">Ler mensagens</button></div>`:''}
   <div class="tabs">${tabs.map(([k,l])=>`<button data-act="tab" data-v="${k}" aria-pressed="${S.tab===k}">${ic(TABI[k])}${l}${k==='msgs'&&nu&&S.tab!=='msgs'?`<span class="badge">${nu}</span>`:''}</button>`).join('')}</div>
-  ${{cadastro:tCadastro,checklist:tChecklist,projeto:tProjeto,qual:tQual,m2:tM2,doc:tDoc,msgs:tMsgs,part:tPart,sim:tSim,hist:tHist}[S.tab](t)}`}
+  ${{cadastro:tCadastro,checklist:tChecklist,projeto:tProjeto,qual:tQual,pareceres:tPareceres,m2:tM2,doc:tDoc,msgs:tMsgs,part:tPart,sim:tSim,hist:tHist}[S.tab](t)}`}
 /* ============ participação em 5 dimensões, por período ============ */
 const PSPLIT=Date.parse('2026-11-05T00:00:00-04:00'),PSTART=Date.parse('2026-10-06T00:00:00-04:00');
 const PDW={c:.30,r:.20,a:.25,k:.15,l:.10},PDN={c:'Contribuição',r:'Responsabilidade',a:'Avanço gerado',k:'Constância',l:'Colaboração'};
@@ -1741,11 +1751,75 @@ function vDash(){const c=cfg(),ts=Object.values(peers()).map(norm).sort((a,b)=>S
    ${ts.map(t=>`<tr><td>${esc(t.info.startup)}</td>${REQ.map(k=>{const v=secScore(t,k);return`<td class="hc ${v>=QOK?'q3':v>=.4?'q2':v>0?'q1':'q0'}" title="${esc(k==='m2'?'Modelo 2':SECS.find(x=>x.k===k).t)}: ${Math.round(v*100)}%"></td>`}).join('')}</tr>`).join('')}</tbody></table></div>
    <div class="legend"><span style="--c:#3fa56e">Completa</span><span style="--c:#e6c85a">Em desenvolvimento</span><span style="--c:#f0a58c">Inicial</span><span style="--c:#e3e7f2">Não iniciada</span></div></div>
   ${pub().resultado?'<div class="note ok">O resultado final já foi publicado e está na página do Edital. <button class="btn sm" data-act="view" data-v="edital">Ver resultado</button></div>':'<p class="small muted">As notas da avaliação não aparecem aqui; o resultado é divulgado no Edital quando o professor publicar.</p>'}`}
+/* ============ área dos avaliadores ============ */
+const avDirty={};let avT;
+const avKey=()=>ekey(myEmail());
+function avMedia(n,c=cfg()){let s=0,w=0;(c.criterios||[]).forEach(k=>{const x=n?.[k.id];if(x!==''&&x!=null&&isFinite(+x)){s+=(+x)*(+k.peso||0);w+=(+k.peso||0)}});return w?s/w:null}
+const avFmt=x=>x==null?'—':(+x).toFixed(2).replace('.',',');
+function avStatus(id){const r=(S.rasc||{})[id];return!r?['','Não iniciada']:r.sent?(r.at>r.sent+2000?['warn','Enviado (com alterações não reenviadas)']:['ok','Parecer enviado']):['warn','Rascunho']}
+function avSave(id){avDirty[id]=1;setSave('pend');clearTimeout(avT);avT=setTimeout(async()=>{const ids=Object.keys(avDirty);for(const x of ids){try{await S.db.doc('aval_rasc/'+avKey()+'/'+x).set(clone(S.rasc[x]));delete avDirty[x]}catch(e){setSave('err');return}}setSave('ok')},800)}
+function vAval(){const c=cfg();
+  if(!S.auth)return`<h2>Área dos avaliadores</h2><div class="panel"><p class="muted">A área dos avaliadores funciona com o login seguro (e-mail e senha). Ative o login seguro na Área do professor.</p></div>`;
+  const u=AU.user;
+  if(!u)return`<div class="row" style="gap:10px;align-items:center;margin-bottom:6px">${ic('star')}<h2>Área dos avaliadores</h2></div><p class="muted lead-full">Espaço reservado aos avaliadores convidados pelo professor. Entre com o e-mail e a senha que você recebeu para ler os projetos, ver as apresentações, lançar as notas pelos critérios do edital e enviar o seu parecer a cada equipe.</p>
+   <div class="panel" style="max-width:520px"><h3>Entrar como avaliador</h3>
+   <label class="f">E-mail<input type="email" id="lg-email" autocomplete="email" value="${esc(S.lgE||'')}" placeholder="seu.email@exemplo.com"></label>
+   <label class="f">Senha<span class="h">A senha informada pelo professor.</span><input type="password" id="lg-pass" autocomplete="current-password"></label>
+   <div class="row"><button class="btn" data-act="lg-in">Entrar</button><button class="lnk" data-act="lg-reset">Esqueci minha senha</button></div></div>`;
+  if(!S.isAval&&!S.isProf)return`<h2>Área dos avaliadores</h2><div class="panel"><p>O e-mail <b>${esc(myEmail())}</b> não está cadastrado como avaliador. Se você foi convidado, confira o e-mail informado pelo professor.</p><button class="btn ghost sm" data-act="lg-out">Sair</button></div>`;
+  const ts=Object.values(S.shared||{}).filter(t=>t&&t.info).map(norm).sort((a,b)=>String(a.info.startup).localeCompare(String(b.info.startup)));
+  const t=S.avTeam&&T(S.avTeam);
+  if(!t)return`<div class="row spread" style="margin-bottom:6px"><div class="row" style="gap:10px;align-items:center">${ic('star')}<h2>Área dos avaliadores</h2></div>${S.isAval?`<span class="small">Avaliador: <b>${esc(S.avalNome||myEmail())}</b> <button class="btn ghost sm" data-act="lg-out">Sair</button></span>`:'<span class="tag">Visualização do professor</span>'}</div>
+   <p class="muted lead-full">Escolha uma equipe para ler o projeto (Modelo 1), ver a apresentação (Modelo 2), lançar as notas de 0 a 10 em cada critério do edital e escrever o parecer. A média ponderada é calculada automaticamente. O parecer enviado fica visível apenas para a equipe avaliada e para o professor orientador.</p>
+   <div class="grid g3">${ts.map(x=>{const[cl,st]=S.isAval?avStatus(x.id):['',''];const r=(S.rasc||{})[x.id];return`<button class="card cardp" data-act="av-open" data-id="${x.id}">${plantSVG(plantStage(x),52)}<span><h4>${esc(x.info.startup)}</h4><span class="small muted">${esc(x.info.org)}</span><br>${S.isAval?`<span class="tag ${cl}">${st}</span>${r?` <span class="small">Média: <b>${avFmt(avMedia(r.n,c))}</b></span>`:''}`:`<span class="small muted">${statusTeam(x)[0]}</span>`}</span></button>`}).join('')||'<p class="muted">Nenhuma equipe cadastrada.</p>'}</div>`;
+  const tab=S.avTab||'proj',r=(S.rasc||={})[t.id]||{n:{},parecer:''},med=avMedia(r.n,c),ro=!S.isAval;
+  const body=tab==='proj'?`<div class="row" style="margin-bottom:10px"><button class="btn gold sm" data-act="av-pdf" data-id="${t.id}">Gerar PDF do Modelo 1</button></div><div class="scroll"><div class="doc">${docHTML(t,c)}</div></div>`
+   :tab==='apr'?`<div class="panel"><h3>Apresentação (Modelo 2)</h3>${t.m2?.link?`<p>A equipe indicou a apresentação abaixo.</p><p><a class="btn" href="${esc(/^https?:/i.test(t.m2.link)?t.m2.link:'#')}" target="_blank" rel="noopener">Abrir a apresentação</a></p><p class="small muted" style="word-break:break-all">${esc(t.m2.link)}</p>`:'<p class="muted">A equipe ainda não indicou a apresentação.</p>'}</div>`
+   :`<div class="panel"><h3>Notas por critério do edital</h3><p class="small muted">Atribua de 0 a 10 em cada critério. A média é ponderada pelos pesos definidos no edital e é atualizada automaticamente.</p>
+     <div class="scroll"><table class="avt"><thead><tr><th>Critério</th><th class="num">Peso</th><th class="num" style="width:120px">Nota (0 a 10)</th></tr></thead><tbody>
+     ${(c.criterios||[]).map(k=>`<tr><td><b>${esc(k.sg?k.sg+' – ':'')}${esc(k.nome)}</b><div class="small muted">${esc(k.desc||'')}</div></td><td class="num">${esc(k.peso)}</td><td class="num"><input type="number" min="0" max="10" step="0.5" data-av-n="${esc(k.id)}" data-tid="${t.id}" value="${r.n?.[k.id]??''}" ${ro?'disabled':''} aria-label="Nota de ${esc(k.nome)}"></td></tr>`).join('')}
+     </tbody><tfoot><tr><td colspan="2"><b>Média ponderada</b></td><td class="num"><b id="av-med">${avFmt(med)}</b></td></tr></tfoot></table></div></div>
+     <div class="panel"><h3>Parecer e recomendações de melhoria</h3><p class="small muted">Comente os pontos fortes do projeto e recomende, de forma clara e construtiva, o que a equipe pode melhorar.</p>
+     <textarea data-av-p="1" data-tid="${t.id}" style="min-height:220px;width:100%" ${ro?'disabled':''} placeholder="Pontos fortes:&#10;&#10;Recomendações de melhoria:">${esc(r.parecer||'')}</textarea>
+     ${ro?'':`<div class="row" style="margin-top:10px"><button class="btn gold" data-act="av-send" data-id="${t.id}">${r.sent?'Reenviar parecer atualizado':'Enviar parecer à equipe'}</button><span class="small muted">${r.sent?`Último envio: ${fdt(r.sent)}.`:'O rascunho é salvo automaticamente; a equipe só vê depois do envio.'}</span></div>`}</div>`;
+  return`<div class="row spread" style="margin-bottom:8px"><button class="btn ghost sm" data-act="av-open" data-id="">Voltar às equipes</button>${S.isAval?`<span class="tag ${avStatus(t.id)[0]}">${avStatus(t.id)[1]}</span>`:''}</div>
+   <div class="teamhero"><div><h2>${esc(t.info.startup)}</h2><div class="muted">Consultoria para ${esc(t.info.org)} · ${esc(t.p1||'')}</div></div><div class="small">Média: <b id="av-med2">${avFmt(med)}</b></div></div>
+   <div class="tabs">${[['proj','Projeto (Modelo 1)'],['apr','Apresentação (Modelo 2)'],['nota','Notas e parecer']].map(([k,l])=>`<button data-act="av-tab" data-v="${k}" aria-pressed="${tab===k}">${l}</button>`).join('')}</div>${body}`}
+function avField(el){const id=el.dataset.tid;if(!id||!S.isAval)return false;const r=(S.rasc||={})[id]||={n:{},parecer:''};r.n||={};
+  if(el.dataset.avN){let x=el.value===''?'':Math.max(0,Math.min(10,+el.value));if(x!==''&&!isFinite(x))return true;r.n[el.dataset.avN]=x;const m=avFmt(avMedia(r.n));['#av-med','#av-med2'].forEach(s=>{const e=$(s);if(e)e.textContent=m})}
+  else if(el.dataset.avP)r.parecer=el.value;else return false;r.at=Date.now();avSave(id);return true}
+async function avSend(id){const t=T(id),r=(S.rasc||{})[id];if(!t||!r)return;const c=cfg(),falt=(c.criterios||[]).filter(k=>r.n?.[k.id]===''||r.n?.[k.id]==null);
+  if(falt.length){toast(`Falta a nota de ${falt.length} critério(s): ${falt.map(k=>k.sg||k.nome).join(', ')}.`);return}
+  if(txtStats(r.parecer).eff<20){toast('Escreva o parecer com recomendações de melhoria (pelo menos algumas frases) antes de enviar.');return}
+  const ok=await ask({title:'Enviar o parecer a '+t.info.startup+'?',body:'A equipe e o professor orientador passam a ver as suas notas, a média e o parecer. Você poderá reenviar uma versão atualizada depois, se necessário.',ok:'Enviar parecer'});if(!ok)return;
+  const now=Date.now(),p={nome:S.avalNome||myEmail(),n:clone(r.n),media:avMedia(r.n,c),parecer:r.parecer,at:now};
+  try{await S.db.doc('pareceres/'+id+'/'+avKey()).set(p);r.sent=now;r.at=now;await S.db.doc('aval_rasc/'+avKey()+'/'+id).set(clone(r));delete avDirty[id];toast('Parecer enviado à equipe e ao professor.')}catch(e){toast('Não foi possível enviar. Confira a conexão e tente de novo.')}render()}
+function tPareceres(t){const c=cfg(),P=Object.entries((S.par||{})[t.id]||{}).filter(([,p])=>p&&p.at).sort((a,b)=>a[1].at-b[1].at),ms=P.map(([,p])=>p.media).filter(x=>x!=null),mg=ms.length?ms.reduce((a,b)=>a+b,0)/ms.length:null;
+  return`<div class="panel"><h3>Pareceres dos avaliadores</h3><p class="small muted">${S.isProf?'Visível apenas para você e para a equipe avaliada.':'Visível apenas para a sua equipe e para o professor orientador. Usem as recomendações para aperfeiçoar o projeto.'}</p>
+  ${P.length?`<div class="note info">Média geral dos avaliadores: <b>${avFmt(mg)}</b> (${P.length} parecer${P.length>1?'es':''}).</div>`:'<p class="muted">Nenhum parecer enviado ainda.</p>'}
+  ${P.map(([k,p],i)=>`<div class="panel" style="margin-top:12px"><div class="row spread"><h4 style="margin:0">${S.isProf?esc(p.nome||'Avaliador'):'Avaliador '+(i+1)}</h4><span class="small muted">Enviado em ${fdt(p.at)}</span></div>
+   <div class="scroll"><table style="margin-top:8px"><thead><tr><th>Critério</th><th class="num">Peso</th><th class="num">Nota</th></tr></thead><tbody>${(c.criterios||[]).map(q=>`<tr><td>${esc(q.nome)}</td><td class="num">${esc(q.peso)}</td><td class="num">${p.n?.[q.id]??'—'}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2"><b>Média ponderada</b></td><td class="num"><b>${avFmt(p.media)}</b></td></tr></tfoot></table></div>
+   <h4 style="margin:10px 0 4px">Parecer e recomendações</h4><p style="white-space:pre-wrap;text-align:justify">${esc(p.parecer||'')}</p></div>`).join('')}</div>`}
+function pAvals(){const A=S.avals||{},ts=Object.values(teams()).map(norm).sort((a,b)=>String(a.info.startup).localeCompare(String(b.info.startup))),ks=Object.keys(A).sort((a,b)=>String(A[a].nome).localeCompare(String(A[b].nome))),P=S.par||{};
+  const sug=S.avPw||(S.avPw=Math.random().toString(36).slice(2,6)+Math.floor(1000+Math.random()*9000));
+  return`<div class="panel"><h3>Cadastrar avaliador</h3><p class="small muted">O avaliador entra pela seção <b>ÁREA DOS AVALIADORES</b> do site com o e-mail e a senha definidos aqui. Ele vê apenas o Edital e, de cada equipe, o projeto e a apresentação, onde lança as notas e envia o parecer.</p>
+   <div class="grid g3"><label class="f">Nome<input type="text" id="av-nome" value="${esc(S.avN||'')}"></label><label class="f">E-mail<input type="email" id="av-email" value="${esc(S.avE||'')}"></label><label class="f">Senha<span class="h">Mínimo de 6 caracteres. Anote para enviar ao avaliador.</span><input type="text" id="av-pw" value="${esc(sug)}"></label></div>
+   <button class="btn" data-act="av-add">Cadastrar avaliador</button>
+   ${S.avMsg?`<div class="note ok" style="margin-top:12px;white-space:pre-wrap">${S.avMsg}</div>`:''}</div>
+   <div class="panel"><h3>Avaliadores cadastrados (${ks.length})</h3>${ks.length?`<div class="scroll"><table><thead><tr><th>Nome</th><th>E-mail</th><th class="num">Pareceres enviados</th><th></th></tr></thead><tbody>
+   ${ks.map(k=>{const a=A[k],n=ts.filter(t=>P[t.id]?.[k]).length;return`<tr><td>${esc(a.nome)}</td><td>${esc(a.email)}</td><td class="num">${n} de ${ts.length}</td><td><button class="btn ghost sm" data-act="av-reset" data-k="${k}">Enviar e-mail para redefinir a senha</button> <button class="btn danger sm" data-act="av-del" data-k="${k}">Remover</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="muted">Nenhum avaliador cadastrado.</p>'}</div>
+   <div class="panel"><h3>Notas dos avaliadores por equipe</h3>${ks.length&&ts.length?`<div class="scroll"><table><thead><tr><th>Equipe</th>${ks.map(k=>`<th class="num">${esc(A[k].nome)}</th>`).join('')}<th class="num">Média geral</th></tr></thead><tbody>
+   ${ts.map(t=>{const ms=ks.map(k=>P[t.id]?.[k]?.media).filter(x=>x!=null);return`<tr><td>${esc(t.info.startup)}</td>${ks.map(k=>`<td class="num">${avFmt(P[t.id]?.[k]?.media)}</td>`).join('')}<td class="num"><b>${avFmt(ms.length?ms.reduce((a,b)=>a+b,0)/ms.length:null)}</b></td></tr>`}).join('')}</tbody></table></div><p class="small muted">Os pareceres completos aparecem na aba Pareceres de cada equipe.</p>`:'<p class="muted">As notas aparecem aqui quando os avaliadores enviarem os pareceres.</p>'}</div>`}
+async function avCreate(nome,email,pw){const c0=Object.assign({},FB_CFG);delete c0.emu;const app2=AU.A.initializeApp(c0,'aval'+Date.now());const a2=AU.U.getAuth(app2);if(FB_CFG.emu)AU.U.connectAuthEmulator(a2,FB_CFG.emu,{disableWarnings:true});
+  let criado=false;try{await AU.U.createUserWithEmailAndPassword(a2,email,pw);criado=true;try{await AU.U.signOut(a2)}catch(e){}}catch(e){if(e?.code!=='auth/email-already-in-use'){try{await AU.A.deleteApp(app2)}catch(x){}throw e}}
+  try{await AU.A.deleteApp(app2)}catch(e){}
+  await S.db.doc('aval/'+ekey(email)).set({nome,email,criado,at:Date.now()});return criado}
+
 /* ============ área do professor ============ */
-function vProf(){const tabs=[['cfg','Configurar edital'],['equipes','Equipes'],['turma','Turma'],['aval','Avaliação e defesas'],['res','Resultado'],['leg','Projetos anteriores'],['fim','Encerrar edição'],['dados','Dados']];
+function vProf(){const tabs=[['cfg','Configurar edital'],['equipes','Equipes'],['turma','Turma'],['aval','Avaliação e defesas'],['avals','Avaliadores'],['res','Resultado'],['leg','Projetos anteriores'],['fim','Encerrar edição'],['dados','Dados']];
   return`<h2 style="margin-bottom:12px;display:flex;gap:10px;align-items:center">${ic('cap')}Área do professor</h2>
   ${!S.db?'<div class="note">Sem banco de dados conectado: tudo fica salvo apenas neste navegador. Conecte um banco na aba Dados para que professor e equipes compartilhem as mesmas informações.</div>':''}
-  <div class="tabs">${tabs.map(([k,l])=>`<button data-act="ptab" data-v="${k}" aria-pressed="${S.ptab===k}">${ic(TABI[k])}${l}</button>`).join('')}</div>${{cfg:pCfg,equipes:pEquipes,turma:pTurma,aval:pAval,res:pRes,dados:pDados,fim:pFim,leg:pLeg}[S.ptab]()}`}
+  <div class="tabs">${tabs.map(([k,l])=>`<button data-act="ptab" data-v="${k}" aria-pressed="${S.ptab===k}">${ic(TABI[k])}${l}</button>`).join('')}</div>${{cfg:pCfg,equipes:pEquipes,turma:pTurma,aval:pAval,avals:pAvals,res:pRes,dados:pDados,fim:pFim,leg:pLeg}[S.ptab]()}`}
 function pLeg(){const c=cfg(),L=S.leg||={ano:(+c.ano||2026)-1,titulo:'',startup:'',org:'',membros:''},f=S.legFiles,I=(l,p,o={})=>`<label class="f">${l}${o.h?`<span class="h">${o.h}</span>`:''}${inp(p,L[p],{scope:'leg',type:o.type,attr:o.attr})}</label>`;
   if(!S.db)return'<div class="panel"><h3>Projetos de edições anteriores</h3><div class="note">Para guardar os arquivos em PDF e Excel é preciso estar com o banco de dados conectado (aba Dados).</div></div>';
   return`<div class="panel"><h3>Cadastrar projeto de uma edição anterior</h3><p class="muted">Use para disponibilizar aos alunos os projetos defendidos antes de ${esc(c.ano)}. Eles aparecem em "Edições anteriores", agrupados por ano, e o texto do PDF entra na comparação de semelhança.</p>
@@ -1833,7 +1907,7 @@ function refresh(){const t=cur();if(!t||S.view!=='equipe')return;
   const cn=$('#chk-n');if(cn){const rows=chkRows();cn.textContent=`${rows.filter(r=>t.chk[r.k]?.s==='C').length} de ${rows.length} concluídas`}}
 let evalT;
 function onField(e){const el=e.target;
-  if(el.id==='lg-email'){S.lgE=el.value;return}if(el.id==='lg-pass'){S.lgP=el.value;return}if(el.id==='roster-txt'){S.rosterDraft=el.value;return}if(el.id==='dev-txt'){S.devTxt=el.value;return}if(el.id==='fbcfg-txt'){S.fbCfgTxt=el.value;return}
+  if(el.id==='lg-email'){S.lgE=el.value;return}if(el.id==='lg-pass'){S.lgP=el.value;return}if(el.id==='roster-txt'){S.rosterDraft=el.value;return}if(el.id==='dev-txt'){S.devTxt=el.value;return}if(el.id==='av-nome'){S.avN=el.value;return}if(el.id==='av-email'){S.avE=el.value;return}if(el.id==='av-pw'){S.avPw=el.value;return}if((el.dataset.avN||el.dataset.avP)&&avField(el))return;if(el.id==='fbcfg-txt'){S.fbCfgTxt=el.value;return}
   if(el.dataset.actMon){const t=cur();if(!t)return;if(profRO()||stuLocked())return;const[m,i,k]=el.dataset.actMon.split('.'),r=t.p8[m][+i];const a=(r.m||'').padEnd(12,'0').split('');a[+k]=el.checked?'1':'0';r.m=a.join('');markDirty(t.id,'p8');refresh();return}
   if(el.dataset.actSel==='hist-by'){S.hBy=el.value;render();return}if(el.dataset.actSel==='hist-k'){S.hK=el.value;render();return}
   if(el.dataset.actSel==='eval'){S.evalId=el.value;render();return}
@@ -1927,6 +2001,17 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   case'plan-xlsx':case'plan-blank':{b.disabled=true;try{const bytes=await planXlsx(a==='plan-xlsx'?t:null);await saveFile(a==='plan-xlsx'?`orcamento-${slug(t.info.startup)}.xlsx`:'planilha-orcamento-modelo.xlsx',bytes)}catch(er){toast('Não foi possível gerar a planilha.')}b.disabled=false;break}
   case'prof-edit':{if(!S.isProf)break;if(!S.profEdit){const ok=await ask({title:'Habilitar edição nesta equipe?',body:'A partir de agora, o que você digitar ou alterar será gravado no projeto da equipe.',ok:'Habilitar edição'});if(!ok)break}else await flush();S.profEdit=!S.profEdit;render();break}
   case'homol':{if(!S.isProf)break;const x=T(d.id);if(!x||!x.envio)break;x.homol={at:Date.now()};markDirty(x.id,'homol');await flush();try{await sendMsg(x.id,'prof','Inscrição confirmada. A edição do projeto foi reaberta: vocês podem continuar aprimorando até o fim do prazo.')}catch(er){}toast('Inscrição confirmada; edição reaberta para a equipe.');render();break}
+  case'av-open':S.avTeam=d.id||null;S.avTab='proj';render();scrollTo(0,0);break;
+  case'av-tab':S.avTab=d.v;render();break;
+  case'av-send':await avSend(d.id);break;
+  case'av-pdf':{const x=T(d.id);if(!x)break;await preload(x);toast('Na janela de impressão, escolha Salvar como PDF.');await printDoc(docFile(x),docName(x));break}
+  case'av-add':{if(!S.isProf)break;const nome=(S.avN||'').trim(),em=(S.avE||'').trim().toLowerCase(),pw=(S.avPw||'').trim();if(!nome||!isEmail(em)){toast('Informe o nome e um e-mail válido.');break}if(pw.length<6){toast('A senha precisa de pelo menos 6 caracteres.');break}
+    if(PROF_EMAILS.map(x=>x.toLowerCase()).includes(em)){toast('Esse é o e-mail do professor.');break}b.disabled=true;
+    try{const cr=await avCreate(nome,em,pw);const link=/^https?:/.test(location.protocol)?location.href.split('#')[0]:'';
+      S.avMsg=cr?`<b>Avaliador cadastrado.</b> Envie a ele:\n\nAcesse ${esc(link||'o site da Mostra')}, clique em ÁREA DOS AVALIADORES e entre com:\nE-mail: ${esc(em)}\nSenha: ${esc(pw)}`:`<b>Avaliador cadastrado.</b> Já existia uma conta com o e-mail ${esc(em)}, por isso a senha não foi alterada. Peça ao avaliador para entrar com a senha que ele já usa ou clicar em "Esqueci minha senha" na Área dos avaliadores; por segurança, ele precisará ter o e-mail confirmado.`;
+      S.avN='';S.avE='';S.avPw=null}catch(er){toast(authMsg(er))}render();break}
+  case'av-del':{if(!S.isProf)break;const a=(S.avals||{})[d.k];const ok=await ask({title:'Remover '+(a?.nome||'avaliador')+'?',body:'Ele deixa de acessar a Área dos avaliadores. Os pareceres já enviados continuam visíveis para as equipes.',ok:'Remover'});if(!ok)break;try{await S.db.doc('aval/'+d.k).delete();toast('Avaliador removido.')}catch(er){toast('Não foi possível remover.')}break}
+  case'av-reset':{if(!S.isProf||!AU.U)break;const a=(S.avals||{})[d.k];if(!a)break;try{await AU.U.sendPasswordResetEmail(AU.auth,a.email);toast('E-mail de redefinição de senha enviado a '+a.email+'.')}catch(er){toast(authMsg(er))}break}
   case'dev-open':{if(!S.isProf)break;S.devId=d.id;S.devTxt=null;render();setTimeout(()=>{const e=$('#dev-txt');if(e)e.scrollIntoView({block:'center'})},50);break}
   case'dev-cancel':S.devId=null;S.devTxt=null;render();break;
   case'dev-reset':{const x=T(d.id);if(!x)break;S.devTxt=null;const e=$('#dev-txt');if(e)e.value=devText(x);break}
