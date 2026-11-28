@@ -982,7 +982,11 @@ function qaText(t,k){const s=txtStats(t[k]),mn=QMIN[k],q=Math.min(1,s.eff/mn),v=
    p13:[chk(s.nums>=1,'Quantifica o alcance.','Informem números de beneficiários e de resultados esperados.'),chk(qre(v,RX.dirind),'Diferencia alcance direto e indireto.','Separem o alcance direto e indireto.'),chk(qre(v,RX.impacto),'Descreve os impactos (social, ambiental, econômico).','Descrevam os impactos sociais, ambientais ou econômicos esperados.'),
      chk((()=>{const n=s=>(String(s||'').replace(/(\d)\.(\d{3})/g,'$1$2').match(/\d+/g)||[]).map(Number).filter(x=>x>=5),a=n(t.p6),b=n(v);if(!a.length||!b.length)return true;const sums=new Set(a);a.forEach((x,i)=>a.forEach((y,j)=>{if(i<j)sums.add(x+y)}));return b.some(x=>sums.has(x))})(),'Números coerentes com o público-alvo.','Os números de beneficiários desta seção não aparecem na seção 6 (Público-alvo). Confiram se os dois textos usam os mesmos totais de beneficiários diretos e indiretos.')],
    p14:[chk(qre(v,RX.sust),'Indica estratégias de continuidade.','Indiquem como o projeto se manterá: parcerias, voluntários, geração de renda, captação de novos recursos.'),chk(qre(v,RX.apos),'Considera o período após o patrocínio.','Expliquem o que acontece depois que o apoio da patrocinadora terminar.')],
-   refs:[chk(String(t.refs||'').split('\n').filter(x=>x.trim().length>15).length>=3,'Lista ao menos 3 referências.','Listem pelo menos 3 referências, uma por linha.'),chk(/\b(19|20)\d{2}\b/.test(v),'As referências trazem o ano.','Incluam o ano de cada referência.')]}[k]||[];
+   refs:(()=>{const L=String(t.refs||'').split('\n').map(x=>x.trim()).filter(x=>x.length>15),web=L.filter(x=>/https?:\/\/|www\./i.test(x)),noAno=L.filter(x=>!/\b(19|20)\d{2}\b/.test(x)).length,noAut=L.filter(x=>!/^[A-ZÀ-ÝÇ]{2,}[A-ZÀ-ÝÇ\s-]*[,.]/.test(x)).length,noDisp=web.filter(x=>!/dispon[ií]vel em:/i.test(x)).length,noAc=web.filter(x=>!/acesso em:/i.test(x)).length;
+     return[chk(L.length>=3,'Lista ao menos 3 referências.','Listem pelo menos 3 referências, uma por linha (a plataforma as coloca em ordem alfabética no PDF).'),
+      chk(L.length&&!noAno,'Todas as referências trazem o ano.',`Incluam o ano de publicação em ${noAno} referência(s).`),
+      chk(L.length&&!noAut,'Autores no formato da ABNT.',`Comecem cada referência pelo SOBRENOME do autor em maiúsculas, seguido do nome (ex.: "SOBRENOME, Nome do Autor."). Para órgãos, use o nome em maiúsculas (ex.: "INSTITUTO BRASILEIRO DE GEOGRAFIA E ESTATÍSTICA."). ${noAut} referência(s) fora desse formato.`),
+      chk(!noDisp&&!noAc,'Fontes on-line com "Disponível em" e "Acesso em".',`Nas fontes da internet, acrescentem "Disponível em: <link>. Acesso em: 27 nov. 2026." (${Math.max(noDisp,noAc)} referência(s) sem isso).`)]})()}[k]||[];
   ql.push(...C);return{q,qty,ql}}
 function qaSec(t,k){norm(t);let q=0,qty=[],ql=[],cap=1;const ml=(t.p5?.metas||[]).map((m,i)=>[i,String(m||'').trim()]).filter(x=>x[1]);
   if(QMIN[k]){({q,qty,ql}=qaText(t,k))}
@@ -1554,44 +1558,115 @@ function tDoc(t){const c=cfg(),ph=phase(c),p=pend(t);
 /* ============ documento (Modelo 1) ============ */
 function docHTML(t,c=cfg()){const o=orcSum(t),mm=meses(c),P=s=>`<p>${esc(s||'')}</p>`,H=(k)=>{const s=SECS.find(x=>x.k===k);return`<h2>${SECS.indexOf(s)+1}. ${esc(s.t)}</h2>`};
   const tb=(cols,rows,al={},fmt={})=>`<table class="tb"><tr>${cols.map(x=>`<th class="${al[x.f]||'j'}">${esc(x.l)}</th>`).join('')}</tr>${rows.map(r=>`<tr>${cols.map(x=>`<td class="${al[x.f]||'j'}">${fmt[x.f]?fmt[x.f](r[x.f]):esc(r[x.f])}</td>`).join('')}</tr>`).join('')}</table>`;
-  return`<div class="lg"><img src="${LOGO_UFAM}" alt="UFAM" height="56"><div style="text-align:center"><b>Universidade Federal do Amazonas, Faculdade de Tecnologia</b><br>${esc(c.edicao)} ${esc(c.ano||'')}, ${esc(c.exercicio)}<br>Startup ${esc(t.info.startup)}: ${t.info.membros.filter(m=>(m.nome||'').trim()).map(m=>m.nome.trim()).sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'})).map(esc).join(', ')}</div><img src="${LOGO_EP}" alt="Engenharia de Produção" height="56"></div>
+  return`<div class="lg"><img src="${LOGO_UFAM}" alt="UFAM" height="56"><div style="text-align:center"><b>Universidade Federal do Amazonas, Faculdade de Tecnologia</b><br>${esc(c.edicao)} ${esc(c.ano||'')}, ${esc(c.exercicio)}<br>Curso de Engenharia de Produção</div><img src="${LOGO_EP}" alt="Engenharia de Produção" height="56"></div>
   <h1>${esc(t.p1||'Título do projeto')}</h1>
   ${H('p2')}${P(t.p2)}${iluDoc(t,'p2')}${H('p3')}<table>${INST.map(([f,l],i)=>`<tr><th style="width:30%;text-align:left">3.${i+1} ${l}</th><td>${esc(t.p3[f]||(f==='nome'?t.info.org:''))}</td></tr>`).join('')}</table>
   ${H('p4')}${P(t.p4)}${iluDoc(t,'p4')}${H('p5')}<p><b>Objetivo geral:</b> ${esc(t.p5.geral)}</p>${t.p5.metas.map((m,i)=>m?`<p><b>Meta ${i+1}:</b> ${esc(m)}</p>`:'').join('')}
   ${H('p6')}${P(t.p6)}${iluDoc(t,'p6')}${H('p7')}${P(t.p7)}${iluDoc(t,'p7')}${H('p8')}
-  ${['m1','m2','m3'].map((m,j)=>t.p8[m].length?`<table class="tb crono"><tr><th class="j">Principais atividades da meta ${j+1}</th>${mm.map((_,k)=>`<th class="c mm">M${k+1}</th>`).join('')}</tr>${t.p8[m].map(r=>`<tr><td class="j">${esc(r.a)}</td>${mm.map((_,k)=>`<td class="c mm">${(r.m||'')[k]==='1'?'<span class="xm">X</span>':''}</td>`).join('')}</tr>`).join('')}</table>`:'').join('')}
+  <div class="grp">${['m1','m2','m3'].map((m,j)=>t.p8[m].length?`<table class="tb crono"><tr><th class="j">Principais atividades da meta ${j+1}</th>${mm.map((_,k)=>`<th class="c mm">M${k+1}</th>`).join('')}</tr>${t.p8[m].map(r=>`<tr><td class="j">${esc(r.a)}</td>${mm.map((_,k)=>`<td class="c mm">${(r.m||'')[k]==='1'?'<span class="xm">X</span>':''}</td>`).join('')}</tr>`).join('')}</table>`:'').join('')}</div>
   ${H('p9')}${tb(SECS[8].cols,t.p9,{cargo:'j',exp:'j',vinculo:'c',ch:'c',nome:'c'})}${H('p10')}${tb(SECS[9].cols,t.p10,{custo:'c',qtd:'c'},{custo:x=>x===''||x==null?'':brl(+x||0)})}${H('p11')}${P(t.p11)}${iluDoc(t,'p11')}${H('p12')}${tb(SECS[11].cols,t.p12,{meta:'j nw',ind:'j',fonte:'j',instr:'j',per:'j'})}${H('p13')}${P(t.p13)}${iluDoc(t,'p13')}${H('p14')}${P(t.p14)}${iluDoc(t,'p14')}
   ${H('orc')}<p class="sub">Orçamento consolidado</p><table class="tb orc"><tr><th class="c">Principais rubricas</th><th class="c">Contrapartida (VC)</th><th class="c">Outros parceiros</th><th class="c">Solicitado (VS)</th><th class="c">Subtotal</th></tr>
   ${RUBS.map(r=>{const b=o.by[r.id];return`<tr><td class="c">${r.id}. ${r.nome}</td><td class="c">${brl(b.cp)}</td><td class="c">${brl(b.op)}</td><td class="c">${brl(b.bf)}</td><td class="c">${brl(b.tot)}</td></tr>`}).join('')}
   <tr class="tot"><th class="c">Total</th><th class="c">${brl(o.cp)}</th><th class="c">${brl(o.op)}</th><th class="c">${brl(o.bf)}</th><th class="c">${brl(o.tot)}</th></tr></table>
   ${RUBS.map(r=>{const rows=t.orc.filter(x=>x.rub===r.id);return rows.length?`<p class="sub">Orçamento detalhado: ${r.nome.toLowerCase()}</p><table class="tb orc"><tr><th class="c">Item</th><th class="c">Quantidade x valor</th><th class="c">Contrapartida/parceiros</th><th class="c">A solicitar</th></tr>${rows.map(x=>{const v=(+x.qtd||0)*(+x.unit||0);return`<tr><td class="c">${esc(x.sub||'')} ${esc(x.desc||'')}</td><td class="c">${esc(x.qtd)} x ${brl(x.unit)}</td><td class="c">${x.fonte&&x.fonte!=='bf'?brl(v)+(x.fonte==='op'?' (parceiro)':''):''}</td><td class="c">${!x.fonte||x.fonte==='bf'?brl(v):''}</td></tr>`}).join('')}</table>`:''}).join('')}
-  ${t.refs?`<h2>Referencial teórico</h2>${P(t.refs)}`:''}${t.m2.link?`<h2>Modelo 2 (apresentação)</h2>${P(t.m2.link)}`:''}`}
+  ${t.m2.link?`<h2>Modelo 2 (apresentação)</h2>${P(t.m2.link)}`:''}${(()=>{const rs=String(t.refs||'').split(/\n+/).map(x=>x.trim()).filter(Boolean).filter(x=>!/comp[eê]ndio para elabora[cç][aã]o de projetos sociais/i.test(x)).concat([REF_FIXA]).sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'}));return rs.length?`<h2 class="refs-h" data-np="1">Referências</h2>${rs.map(x=>`<p class="ref">${x===REF_FIXA?esc(x).replace('Compêndio para elaboração de projetos sociais','<b>Compêndio para elaboração de projetos sociais</b>'):esc(x)}</p>`).join('')}`:''})()}`}
+const REF_FIXA='SILVA, Jonas Gomes da. Compêndio para elaboração de projetos sociais: casos nacionais e internacionais de sucesso. Volume 1: Os fundamentos e os diagnósticos participativos. [S. l.]: Clube de Autores, 2018. 100 p. ISBN 978-85-9563-135-9. Disponível em: https://clubedeautores.com.br/de/buch/compendio-para-elaboracao-de-projetos-sociais-casos-nacionais-e-internacionais-de-sucesso. Acesso em: 27 nov. 2026.';
 const DOC_CSS=`@import url('https://fonts.googleapis.com/css2?family=Dosis:wght@400;500;600;700;800&display=swap');
-:root{--gold:#f3e2a6;--gold2:#d9b44a;--green:#d6efdf;--green2:#3f9c6b;--blue:#dbe9fb;--blue2:#3d6fb6;--ink:#1f2a3d;--line:#c9d6e8}
+:root{--gold:#f6e7b4;--gold2:#d4ad3f;--green:#dcf1e4;--green2:#3d9a69;--blue:#dfeafa;--blue2:#3a6db3;--ink:#1d2738;--line:#c9d6e8}
 *{box-sizing:border-box}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-body{font-family:'Dosis','Segoe UI',Arial,sans-serif;font-size:11.5pt;line-height:1.5;color:var(--ink);background:#f4f7fb;margin:0}
-.page{max-width:19cm;margin:18px auto;background:#fff;padding:1.6cm 1.8cm;border-radius:14px;box-shadow:0 6px 24px rgba(31,42,61,.08)}
-.bar-top{position:sticky;top:0;z-index:5;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:10px;background:linear-gradient(90deg,var(--blue),var(--green),var(--gold));font-family:'Dosis',Arial,sans-serif}
-.bar-top button{font:700 12pt 'Dosis',Arial,sans-serif;border:0;border-radius:999px;padding:9px 20px;background:var(--blue2);color:#fff;cursor:pointer}.bar-top span{font-size:10.5pt}
-.lg{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 14px;border-radius:12px;background:linear-gradient(100deg,var(--blue),var(--green) 55%,var(--gold));text-align:center;font-size:10.5pt}
-.lg img{background:#fff;border-radius:10px;padding:4px}
-h1{font-size:21pt;font-weight:800;text-align:center;margin:22px 0 6px;color:var(--blue2);letter-spacing:.01em}
-h1+.rule{height:4px;width:120px;margin:0 auto 14px;border-radius:4px;background:linear-gradient(90deg,var(--gold2),var(--green2),var(--blue2))}
-h2{font-size:13pt;font-weight:700;margin:20px 0 8px;padding:5px 12px;border-left:6px solid var(--gold2);background:linear-gradient(90deg,var(--gold),#fff);border-radius:0 8px 8px 0;break-after:avoid;page-break-after:avoid}
-p{white-space:pre-wrap;margin:5px 0;text-align:justify;hyphens:auto}p.sub{font-weight:700;color:var(--green2);margin-top:12px}
-table{border-collapse:separate;border-spacing:0;width:100%;margin:8px 0 12px;font-size:10.5pt;border:1px solid var(--line);border-radius:10px;overflow:hidden;break-inside:auto}
-th,td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:middle}td.j{text-align:justify;text-align-last:left;hyphens:auto}th.j{text-align:left}.nw{white-space:nowrap}tr:last-child td{border-bottom:0}
-th{background:var(--blue);font-weight:700}tr:nth-child(even) td{background:#fbfaf3}
-tr{break-inside:avoid;page-break-inside:avoid}
-.c{text-align:center!important;vertical-align:middle}.j{text-align:justify}
-table.crono th.mm,table.crono td.mm{width:4.2%;padding:4px 2px}.xm{display:inline-block;width:16px;height:16px;line-height:16px;border-radius:50%;background:var(--green2);color:#fff;font-size:8pt;font-weight:700}
+body{margin:0;background:#e9eef5;font-family:'Dosis','Segoe UI',Arial,sans-serif;color:var(--ink)}
+#src{display:none}
+.bar-top{position:sticky;top:0;z-index:5;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:10px;background:linear-gradient(90deg,var(--blue),var(--green),var(--gold))}
+.bar-top button{font:700 12pt 'Dosis',Arial,sans-serif;border:0;border-radius:999px;padding:9px 22px;background:var(--blue2);color:#fff;cursor:pointer}.bar-top span{font-size:10.5pt}
+.pg{width:210mm;height:297mm;background:#fff;margin:14px auto;position:relative;overflow:hidden;box-shadow:0 6px 22px rgba(29,39,56,.12);break-after:page;page-break-after:always}
+.pg .body{position:absolute;top:30mm;left:30mm;right:20mm;bottom:20mm;overflow:hidden;font-size:12pt;line-height:1.5}
+.pnum{position:absolute;top:20mm;right:20mm;font-size:10pt;color:#4a5670}
+.pg::before{content:"";position:absolute;left:0;right:0;top:0;height:5mm;background:linear-gradient(90deg,var(--blue),var(--green),var(--gold))}
+p{margin:0 0 6pt;text-align:justify;text-indent:1.25cm;white-space:pre-wrap;hyphens:auto}p.rest,p.cap,p.src,p.sub,td p{text-indent:0}
+p.sub{font-weight:700;color:var(--green2);margin-top:8pt}
+h2{font-size:12pt;font-weight:800;text-transform:uppercase;letter-spacing:.02em;margin:14pt 0 8pt;padding:3pt 0 3pt 10pt;border-left:5px solid var(--gold2);background:linear-gradient(90deg,var(--gold),#fff 80%)}
+.body>h2:first-child{margin-top:0}h2.refs-h{text-align:center;border-left:0;background:none;padding:0;margin-bottom:14pt}p.ref{text-indent:0;text-align:left;line-height:1.15;margin:0 0 12pt;hyphens:manual}
+table{border-collapse:separate;border-spacing:0;width:100%;margin:4pt 0 10pt;font-size:10pt;line-height:1.3;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:4px 7px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child>td,tr:last-child>th{border-bottom:0}
+th{background:var(--blue);font-weight:700}tbody tr:nth-child(even) td{background:#fcfaf1}
+.c{text-align:center!important}.j{text-align:justify}td.j{text-align-last:left;hyphens:auto}th.j{text-align:left}.nw{white-space:nowrap}
+table.crono th.mm,table.crono td.mm{width:4.1%;padding:3px 1px}.xm{display:inline-block;width:14px;height:14px;line-height:14px;border-radius:50%;background:var(--green2);color:#fff;font-size:7pt;font-weight:700}
 table.orc tr.tot th{background:var(--gold)}
-figure{margin:10px 0;text-align:center;break-inside:avoid}figure img{max-width:100%;border-radius:8px}figcaption{font-size:10pt;color:#4a5670}
-@page{size:A4;margin:1.6cm 1.5cm}
-@media print{body{background:#fff}.bar-top{display:none}.page{box-shadow:none;margin:0;max-width:none;padding:0;border-radius:0}}`;
-const docFile=(t,c=cfg())=>`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(t.p1||t.info.startup)}</title><style>${DOC_CSS}</style></head><body><div class="bar-top"><button onclick="window.print()">Gerar PDF</button><span>Na janela de impressão, escolha <b>Salvar como PDF</b> como destino.</span></div><div class="page">${docHTML(t,c).replace('</h1>','</h1><div class="rule"></div>')}</div></body></html>`;
-async function printDoc(html){const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';document.body.appendChild(f);const d=f.contentDocument;d.open();d.write(html);d.close();
-  await new Promise(r=>setTimeout(r,400));try{await f.contentDocument.fonts.ready}catch(e){}await Promise.all([...f.contentDocument.images].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r})));f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),60000)}
+.ilu{margin:6pt 0 10pt}.ilu p.cap{font-size:10pt;margin:0 0 4pt}.ilu p.src{font-size:10pt;margin:4pt 0 0}.ilu img{max-width:100%;max-height:150mm;border-radius:6px}.ilu p{text-indent:0}
+.rosto .body{display:flex;flex-direction:column;align-items:stretch;text-align:center}
+.fr-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700;font-size:12pt;line-height:1.4}.fr-top img{height:22mm}
+.fr-title{margin:18mm 0 0;padding:0 6mm}.fr-title .t{font-size:20pt;font-weight:800;color:var(--blue2);line-height:1.25}.fr-title .s{font-size:13pt;margin-top:6pt}
+.fr-nat{margin:16mm 0 0 80mm;text-align:justify;font-size:11pt;line-height:1.35}
+.fr-st{margin:10mm 0 0 80mm;text-align:left;font-size:12pt}
+.fr-ver{margin-top:10pt;font-size:10.5pt;font-weight:600;color:#3a6db3}.fr-mem{margin-top:6pt;font-size:11pt;line-height:1.4}.fr-loc{margin-top:auto;font-weight:700;line-height:1.4}
+h3.ft{text-align:center;font-size:12pt;font-weight:800;margin:0 0 14pt;letter-spacing:.04em}
+.sum .tt{text-transform:uppercase;font-weight:700;font-size:11pt}.tl{display:flex;align-items:baseline;gap:6px;margin:0 0 5pt}.tl .tt{max-width:85%}.tl .dots{flex:1;border-bottom:1.5px dotted #8a96ab;transform:translateY(-3px)}.tl .tp{min-width:18px;text-align:right}
+@page{size:A4;margin:0}
+@media print{body{background:#fff}.bar-top{display:none}.pg{margin:0;box-shadow:none}}`;
+const docName=t=>String(t.info?.org||t.p3?.nome||t.info?.startup||'Modelo 1').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim()||'Modelo 1';
+const docFile=(t,c=cfg())=>{const meta={titulo:t.p1||'Título do projeto',org:t.info.org||'',startup:t.info.startup||'',versao:(()=>{const d=x=>new Date(x||Date.now()).toLocaleDateString('pt-BR');return t.final?`Versão 2 (final, após o feedback) – ${d(t.final.at)}`:t.envio?`Versão 1 (inscrição) – ${d(t.envio.at)}`:`Versão preliminar – ${d()}`})(),membros:(t.info.membros||[]).map(m=>(m.nome||'').trim()).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'})),ano:c.ano||new Date().getFullYear(),mostra:`${c.edicao||''} ${c.ano||''}`.trim(),logo1:LOGO_UFAM,logo2:LOGO_EP};
+  return`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(docName(t))}</title><style>${DOC_CSS}</style></head><body><div class="bar-top"><button onclick="window.print()">Gerar PDF</button><span>Na janela de impressão, escolha <b>Salvar como PDF</b>, papel <b>A4</b> e margens <b>Nenhuma</b>.</span></div><script type="application/json" id="meta">${JSON.stringify(meta).replace(/</g,'\\u003c')}<\/script><div id="src">${docHTML(t,c)}</div><div id="book"></div><script>(${PAGER.toString()})()<\/script></body></html>`};
+function PAGER(){
+  var A=document.getElementById('book'),SRC=document.getElementById('src'),M=JSON.parse(document.getElementById('meta').textContent);
+  function el(t,c,h){var e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  function page(kind){var p=el('div','pg '+(kind||'')),b=el('div','body');p.appendChild(b);A.appendChild(p);return p}
+  function run(){
+    A.innerHTML='';
+    /* folha de rosto */
+    var fr=page('rosto');fr.querySelector('.body').innerHTML='<div class="fr-top">'+(M.logo1?'<img src="'+M.logo1+'" alt="">':'')+'<div>UNIVERSIDADE FEDERAL DO AMAZONAS<br>FACULDADE DE TECNOLOGIA<br>CURSO DE ENGENHARIA DE PRODUÇÃO</div>'+(M.logo2?'<img src="'+M.logo2+'" alt="">':'')+'</div>'+
+      '<div class="fr-title"><div class="t">'+esc(M.titulo)+'</div>'+(M.org?'<div class="s">'+esc(M.org)+'</div>':'')+'</div>'+
+      '<div class="fr-nat">Projeto Básico elaborado para atender aos créditos de extensão da disciplina de Projetos Solidários, sob responsabilidade do Dr. Jonas Gomes.'+(M.mostra?'<br><br>'+esc(M.mostra)+'.':'')+'</div>'+
+      '<div class="fr-st">Startup: <b>'+esc(M.startup)+'</b>'+(M.membros&&M.membros.length?'<div class="fr-mem">'+M.membros.map(esc).join('<br>')+'</div>':'')+(M.versao?'<div class="fr-ver">'+esc(M.versao)+'</div>':'')+'</div><div class="fr-loc">Manaus<br>'+esc(M.ano)+'</div>';
+    var ilus=[].slice.call(SRC.querySelectorAll('.ilu')),hasI=ilus.length>0,F=1+(hasI?1:0)+1;
+    var listPg=hasI?page('front'):null,sumPg=page('front');
+    var blocks=[].slice.call(SRC.children).filter(function(x){return!x.classList.contains('lg')&&x.tagName!=='H1'});
+    var pages=[],body,H,toc=[],il=[];
+    function np(){var p=page('content');pages.push(p);body=p.querySelector('.body');H=body.clientHeight;var n=el('div','pnum',String(F+pages.length));p.appendChild(n);return body}
+    function fits(){return body.scrollHeight<=H+1}
+    function rem(){var last=body.lastElementChild;if(!last)return H;var br=body.getBoundingClientRect(),lr=last.getBoundingClientRect(),mb=parseFloat(getComputedStyle(last).marginBottom)||0;return H-(lr.bottom+mb-br.top)}
+    np();
+    function putP(e){var c=e.cloneNode(true);body.appendChild(c);if(fits())return;body.removeChild(c);
+      var toks=e.textContent.split(/(\s+)/),lo=0,hi=toks.length,best=0;var t=e.cloneNode(false);body.appendChild(t);
+      while(lo<=hi){var m=(lo+hi)>>1;t.textContent=toks.slice(0,m).join('');if(fits()){best=m;lo=m+1}else hi=m-1}
+      var words=toks.slice(0,best).join('').trim().split(/\s+/).length;
+      if(best===0||words<8){body.removeChild(t);np();return putP(e)}
+      while(best>0&&/\s/.test(toks[best-1]||''))best--;t.textContent=toks.slice(0,best).join('');t.classList.add('cont');
+      var r=e.cloneNode(false);r.classList.add('rest');r.textContent=toks.slice(best).join('').replace(/^\s+/,'');np();putP(r)}
+    function putT(e){var c=e.cloneNode(true);body.appendChild(c);if(fits())return;var h=c.offsetHeight;body.removeChild(c);
+      var rows=[].slice.call(e.querySelectorAll('tr')),head=rows[0]&&rows[0].querySelector('th')?rows[0]:null,data=head?rows.slice(1):rows;
+      /* cabe inteira numa página: começa na próxima, sem quebrar */
+      if(h<=H-4){np();body.appendChild(e.cloneNode(true));return}
+      /* maior que uma página: reduz a fonte para caber inteira */
+      var sizes=[9,8.5,8,7.5,7];for(var si=0;si<sizes.length;si++){var s=e.cloneNode(true);s.style.fontSize=sizes[si]+'pt';s.style.lineHeight='1.2';body.appendChild(s);var ok2=fits();if(ok2)return;var hs=s.offsetHeight;body.removeChild(s);if(hs<=H-4){np();body.appendChild(s);return}}
+      var i=0;while(i<data.length){var t=e.cloneNode(false),tb=el('tbody');t.appendChild(tb);if(head)tb.appendChild(head.cloneNode(true));body.appendChild(t);var n=0;
+        while(i<data.length){var r=data[i].cloneNode(true);tb.appendChild(r);if(!fits()){tb.removeChild(r);break}i++;n++}
+        if(n===0){if(body.children.length>1){body.removeChild(t);np();continue}tb.appendChild(data[i].cloneNode(true));i++}
+        if(i<data.length)np()}}
+    function putB(e){var c=e.cloneNode(true);body.appendChild(c);if(fits())return c;body.removeChild(c);np();c=e.cloneNode(true);body.appendChild(c);return c}
+    for(var k=0;k<blocks.length;k++){var b=blocks[k];
+      if(b.tagName==='H2'||b.classList.contains('sub')){if(b.getAttribute('data-np')&&body.children.length)np();var nx=blocks[k+1],hc=b.cloneNode(true),ok;body.appendChild(hc);
+        if(!nx)ok=fits();else if(nx.tagName==='P')ok=fits()&&rem()>=90;else{var m=nx.cloneNode(true);body.appendChild(m);var hh=m.offsetHeight;ok=hh<=H-60?fits():(body.removeChild(m),m=null,fits()&&rem()>=120);if(m)body.removeChild(m)}
+        body.removeChild(hc);if(!ok&&body.children.length)np();var placed=b.cloneNode(true);body.appendChild(placed);
+        if(b.tagName==='H2')toc.push([b.textContent,F+pages.length]);continue}
+      if(b.tagName==='P')putP(b);else if(b.tagName==='TABLE')putT(b);
+      else if(b.classList.contains('grp')){var g=b.cloneNode(true);body.appendChild(g);if(fits())continue;var gh=g.offsetHeight;body.removeChild(g);
+        if(gh<=H-4){np();body.appendChild(b.cloneNode(true));continue}
+        /* grupo maior que uma página: cada tabela inteira, sem quebrar */
+        [].slice.call(b.children).forEach(function(x){if(x.tagName==='TABLE')putT(x);else putB(x)})}
+      else{var pc=putB(b);if(b.classList.contains('ilu'))il.push([b.getAttribute('data-ilu'),F+pages.length])}}
+    function lines(arr){return arr.map(function(x){return'<div class="tl"><span class="tt">'+esc(x[0])+'</span><span class="dots"></span><span class="tp">'+x[1]+'</span></div>'}).join('')}
+    if(listPg)listPg.querySelector('.body').innerHTML='<h3 class="ft">LISTA DE ILUSTRAÇÕES</h3>'+lines(il);
+    sumPg.querySelector('.body').innerHTML='<h3 class="ft">SUMÁRIO</h3><div class="sum">'+lines(toc)+'</div>';
+    window.__ready=true}
+  var go=function(){try{run()}catch(e){console.error(e);window.__ready=true}};
+  var imgs=[].slice.call(SRC.querySelectorAll('img'));
+  Promise.all([document.fonts?document.fonts.ready:0].concat(imgs.map(function(i){return i.complete?0:new Promise(function(r){i.onload=i.onerror=r})}))).then(function(){setTimeout(go,50)});
+  setTimeout(function(){if(!window.__ready)go()},6000)}
+
+async function printDoc(html,name){const f=document.createElement('iframe');f.style.cssText='position:fixed;left:-10000px;top:0;width:230mm;height:320mm;border:0';document.body.appendChild(f);const d=f.contentDocument;d.open();d.write(html);d.close();
+  for(let i=0;i<80&&!f.contentWindow.__ready;i++)await new Promise(r=>setTimeout(r,100));const old=document.title;if(name)document.title=name;
+  f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>{document.title=old},1500);setTimeout(()=>f.remove(),60000)}
 const slug=s=>String(s||'equipe').normalize('NFD').replace(/[^\w\s-]/g,'').trim().replace(/\s+/g,'-').toLowerCase().slice(0,40)||'equipe';
 
 /* ============ edições anteriores ============ */
@@ -1622,8 +1697,8 @@ function iluEd(t,k,dis){const L=iluList(t,k),lab=iluLabels(t);
      ${dis?'':`<div class="row" style="margin-top:8px">${[['addr','Adicionar linha'],['addc','Adicionar coluna'],['delr','Remover última linha'],['delc','Remover última coluna']].map(([o,l])=>`<button class="btn ghost sm" data-act="ilu-tb" data-op="${o}" data-k="${k}" data-i="${i}" ${(o==='delr'&&rows.length<=2)||(o==='delc'&&nc<=1)||(o==='addc'&&nc>=10)||(o==='addr'&&rows.length>=40)?'disabled':''}>${l}</button>`).join('')}</div>`}`}</div>`}).join('')}
   ${dis?'':`<div class="row" style="margin-top:12px"><button class="btn sm" data-act="ilu-fig" data-k="${k}">Inserir figura</button><button class="btn ghost sm" data-act="ilu-tab" data-k="${k}">Inserir tabela ou quadro</button><span class="small muted">${figCount(t)} de ${MAX_FIG} figuras usadas no projeto</span><input type="file" id="ilu-file" accept="image/*" hidden></div>`}</div>`}
 function iluDoc(t,k){const L=iluList(t,k);if(!L.length)return'';const lab=iluLabels(t);
-  return L.map(it=>`<p class="cap" style="text-align:center;font-weight:bold">${esc(lab[it.id]||'')}${it.titulo?': '+esc(it.titulo):''}</p>${it.tipo==='fig'?`<p style="text-align:center"><img ${imgSrc(it)?`src="${esc(imgSrc(it))}"`:''} data-img="${esc(it.img||'')}" alt="" style="max-width:100%"></p>`
-   :`<table>${(it.rows||[]).map((r,ri)=>`<tr>${r.map(c=>ri?`<td>${esc(c)}</td>`:`<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>`}<p class="src" style="text-align:center;font-size:9pt">Fonte: ${esc(it.fonte||'não informada')}</p>`).join('')}
+  return L.map(it=>`<div class="ilu" data-ilu="${esc((lab[it.id]||'')+(it.titulo?': '+it.titulo:''))}"><p class="cap" style="text-align:center;font-weight:bold">${esc(lab[it.id]||'')}${it.titulo?': '+esc(it.titulo):''}</p>${it.tipo==='fig'?`<p style="text-align:center"><img ${imgSrc(it)?`src="${esc(imgSrc(it))}"`:''} data-img="${esc(it.img||'')}" alt="" style="max-width:100%"></p>`
+   :`<table>${(it.rows||[]).map((r,ri)=>`<tr>${r.map(c=>ri?`<td>${esc(c)}</td>`:`<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>`}<p class="src" style="text-align:center;font-size:9pt">Fonte: ${esc(it.fonte||'não informada')}</p></div>`).join('')}
 
 /* ============ modo leitura do professor ============ */
 const EDIT_ACTS=['addrow','delrow','addorc','ilu-fig','ilu-tab','ilu-del','ilu-tb','submit','final','pdf-del','chcode'];
@@ -1818,7 +1893,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
     try{for(const id of ids)await sendMsg(id,'prof',v);toast('Mensagem enviada às equipes.')}catch(er){toast('Falha ao enviar para algumas equipes.')}render();break}
   case'arq-open':S.arqId=d.id||null;S.arqTeam=null;render();window.scrollTo(0,0);break;
   case'arq-team':S.arqTeam=d.id||null;render();window.scrollTo(0,0);break;
-  case'arq-dl':{const a0=S.arq[S.arqId],x=a0?.teams[S.arqTeam];if(x)await preload(x);if(x)saveFile(`projeto-${slug(x.p1||x.info.startup)}-${a0.ano}.html`,docFile(x,Object.assign({},DEF_CFG,a0.cfg)));break}
+  case'arq-dl':{const a0=S.arq[S.arqId],x=a0?.teams[S.arqTeam];if(x)await preload(x);if(x)saveFile(`${docName(x)}.html`,docFile(x,Object.assign({},DEF_CFG,a0.cfg)));break}
   case'arq-exp':{const a0=S.arq[S.arqId];if(a0)saveFile(`mostra-${a0.ano}-arquivo.json`,JSON.stringify(a0,null,1));break}
   case'arq-del':{const id=S.arqId;const ok=await ask({title:'Excluir a edição '+id+' do arquivo?',body:'Os projetos arquivados dessa edição deixam de estar disponíveis para consulta. Não dá para desfazer.',ok:'Excluir'});if(!ok)break;
     try{if(S.db){await S.db.doc('arquivo/'+id).delete();await S.db.doc('arquivo_prof/'+id).delete();await S.db.doc('arquivo_idx/'+id).delete();await S.db.doc('arquivo_txt/'+id).delete();delete S.arqIdx[id]}else{delete LS.arq[id];delete LS.arqIdx[id];delete LS.arqTxt[id];saveLS()}delete S.arq[id];S.arqId=null;toast('Edição excluída do arquivo.')}catch(er){toast('Não foi possível excluir.')}render();break}
@@ -1929,8 +2004,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   case'submit':{if(t.envio&&!S.isProf)break;if(!S.isProf&&!recOk(t)){toast(`Atendam pelo menos ${minRec()}% das recomendações do Diagnóstico antes de enviar.`);S.tab='doc';render();break}const p=pend(t);const ok=await ask({title:'Confirmar o envio para inscrição?',body:'Ao confirmar, a equipe declara que o Modelo 1 preenchido na plataforma e a apresentação indicada no Modelo 2 são a versão inscrita no edital. O projeto ficará bloqueado para edição até o professor confirmar a inscrição. Não é preciso enviar nada por e-mail.'+(p.length?`<br><br><strong>Ainda há ${p.length} pendência(s).</strong> Dá para confirmar assim mesmo e confirmar de novo até o fim do prazo, mas os avaliadores verão o projeto como estiver.`:''),ok:'Confirmar envio'});if(!ok)break;
     t.envio={at:Date.now(),n:(t.envio?.n||0)+1};markDirty(t.id,'envio');await flush();toast('Envio confirmado. Aguardem a confirmação do professor.');render();break}
   case'final':{const ok=await ask({title:'Confirmar a entrega da versão final?',body:'Ao confirmar, a equipe declara que o projeto na plataforma é a versão final, revisada após o feedback dos avaliadores. Não é preciso enviar nada por e-mail.',ok:'Confirmar entrega'});if(!ok)break;t.final={at:Date.now()};markDirty(t.id,'final');await flush();toast('Entrega da versão final confirmada.');render();break}
-  case'pdf-doc':{if(!t)break;await preload(t);toast('Na janela de impressão, escolha Salvar como PDF.');await printDoc(docFile(t));break}
-  case'dl-doc':await preload(t);saveFile(`modelo1-${slug(t.info.startup)}.html`,docFile(t));break;
+  case'pdf-doc':{if(!t)break;await preload(t);toast('Na janela de impressão, escolha Salvar como PDF.');await printDoc(docFile(t),docName(t));break}
+  case'dl-doc':await preload(t);saveFile(`${docName(t)}.html`,docFile(t));break;
   case'dl-json':saveFile(`equipe-${slug(t.info.startup)}.json`,JSON.stringify({kind:'mostra-equipe',at:Date.now(),team:t},null,1));break;
   case'del-team':{const x=T(d.id);const ok=await ask({title:'Excluir a equipe '+x.info.startup+'?',body:'Todo o conteúdo da equipe será apagado. Não dá para desfazer.',ok:'Excluir'});if(!ok)break;try{await deleteTeam(d.id);if(S.teamId===d.id)S.teamId=null;toast('Equipe excluída.')}catch(er){toast('Não foi possível excluir.')}render();break}
   case'crit-add':S.draftDirty=true;S.draft.criterios.push({id:'c'+uid(),sg:'',nome:'',desc:'',peso:1});render();break;
