@@ -417,7 +417,7 @@ td{hyphens:auto}
 .band-tx h2{color:#fff;font-size:clamp(1.5rem,3.4vw,2.2rem);text-shadow:0 2px 12px rgba(0,0,0,.35)}
 .band-tx p{color:#f1f5ff;margin:.35em 0 0;font-size:1.05rem;text-align:left}
 @media(max-width:600px){.band{min-height:150px}.band::after{background:linear-gradient(0deg,rgba(14,26,48,.8),rgba(14,26,48,.2))}}
-</style>
+#nav{flex-wrap:wrap!important;justify-content:center!important;overflow:visible!important;row-gap:0}nav.main button{padding:10px 8px!important;font-size:.84rem!important;letter-spacing:.01em!important;gap:5px!important}#h-status{font-size:.72rem;flex-shrink:0}#nav{gap:2px!important}#nav>button{margin:0!important}</style>
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -1166,7 +1166,7 @@ function renderStatus(){const c=cfg();
   const mode=!S.ready?'Conectando…':S.fb?(S.fbOk===false?'Sem conexão com o banco de dados':'Banco de dados conectado'):S.db?(S.readOnly?'Somente leitura; suas edições ficam neste navegador':'Banco compartilhado ativo'):'Modo local: dados só neste navegador';
   const sv={ok:'Tudo salvo',pend:'Salvando…',err:'Falha ao salvar; tentando de novo'}[S.save];
   $('#h-status').innerHTML=`<b>${esc(mode)}</b><br>${esc(sv)}${S.auth?`<br>${AU.user?`${esc(myEmail())} <button class="lnk" data-act="lg-out">Sair</button>`:'<button class="lnk" data-act="go-login">Entrar</button>'}`:''}`}
-function renderNav(){const items=S.isGest&&!S.isAval?[['edital','Edital'],['gest','Área da organização']]:S.isAval?[['edital','Edital'],['aval','Área dos avaliadores']]:[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe e dos gestores'],['arq','Edições anteriores']];if(!S.isAval&&!S.isGest&&S.auth&&!(AU.user&&S.full&&!S.isProf))items.push(['aval','Área dos avaliadores']);if(S.isProf||(S.fb&&!S.auth))items.push(['prof','Área do professor']);
+function renderNav(){const items=S.isProf?[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe e dos gestores'],['arq','Edições anteriores']]:S.isGest&&!S.isAval?[['edital','Edital'],['gest','Área da organização']]:S.isAval?[['edital','Edital'],['aval','Área dos avaliadores']]:[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe e dos gestores'],['arq','Edições anteriores']];if(!items.some(i=>i[0]==='aval'))items.push(['aval','Área dos avaliadores']);if(S.isProf||(S.fb&&!S.auth))items.push(['prof','Área do professor']);
   $('#nav').innerHTML=items.map(([k,l])=>`<button data-act="view" data-v="${k}" ${S.view===k?'aria-current="page"':''}>${ic(NAVI[k])}<span>${l}</span></button>`).join('')}
 function render(){renderStatus();renderNav();const a=$('#app');const y=window.scrollY;
   if(S.isAval&&!['edital','aval'].includes(S.view))S.view='aval';if(S.isGest&&!S.isAval&&!['edital','gest'].includes(S.view))S.view='gest';a.innerHTML=S.view==='gest'&&S.isGest?vGest():S.view==='aval'?vAval():S.view==='prof'&&S.isProf?vProf():S.view==='equipe'?vEquipe():S.view==='arq'?vArq():S.view==='dash'?vDash():vEdital();window.scrollTo(0,y);hydrate();profLock();stuLock();fixFiles()}
