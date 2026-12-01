@@ -833,7 +833,17 @@ function resumoOf(t){norm(t);const fill={};const qs={};REQ.forEach(k=>{const v=s
 const DERIV={};
 async function putDerived(path,val,known){const j=val===undefined?'null':stab(val);if(DERIV[path]===j)return 0;if(DERIV[path]===undefined&&(known==null?'null':stab(known))===j){DERIV[path]=j;return 0}
   try{if(val===undefined)await S.db.doc(path).delete();else await S.db.doc(path).set(val);DERIV[path]=j;return 1}catch(e){return 0}}
-async function syncDerived(id){if(!(S.auth&&S.db))return 0;const t=T(id);if(!t||!t.info||isLocalTeam(id))return 0;
+/* liberação automática dos gestores: índice gidx/{email}/{equipe} gravado pela própria equipe */
+async function syncGidx(id){if(!(S.auth&&S.db&&(S.isProf||S.member)))return 0;const t=T(id);if(!t||!t.info||isLocalTeam(id))return 0;
+  if(!S.isProf&&!(t.acl&&t.acl[ekey(myEmail())]))return 0;
+  const want={};(t.info.gestores||[]).forEach(g=>{const em=String(g.email||'').trim().toLowerCase();if(isEmail(em))want[ekey(em)]={nome:String(g.nome||'').trim()||em,email:em}});
+  S.gkT??={};let have=S.gkT[id];if(have===undefined){try{const r=await S.db.doc('gidx_t/'+id).get();have=r.exists?(r.data()||{}):{}}catch(e){return 0}}
+  if(stab(have)===stab(want)){S.gkT[id]=have;return 0}
+  let n=0;for(const k in want)if(stab(have[k])!==stab(want[k])){try{await S.db.doc('gidx/'+k+'/'+id).set(want[k]);n++}catch(e){return n}}
+  for(const k in have)if(!want[k]){try{await S.db.doc('gidx/'+k+'/'+id).delete();n++}catch(e){}}
+  try{await S.db.doc('gidx_t/'+id).set(want);S.gkT[id]=clone(want)}catch(e){}softRender();return n}
+const gidxT={};function gidxSoon(id,ms=2500){clearTimeout(gidxT[id]);gidxT[id]=setTimeout(()=>syncGidx(id).catch(()=>{}),ms)}
+async function syncDerived(id){if(!(S.auth&&S.db))return 0;const t=T(id);if(!t||!t.info||isLocalTeam(id))return 0;gidxSoon(id,800);
   return (await putDerived('resumo/'+id,resumoOf(t),(S.resumo||{})[id]))+(await putDerived('fp/'+id,prune(fpOf(t)),(S.fp||{})[id]))}
 let syncT;function syncAllSoon(ms=4000){if(!(S.isProf&&S.auth&&S.db))return;clearTimeout(syncT);syncT=setTimeout(()=>syncAll().catch(()=>{}),ms)}
 async function syncAll(){if(!(S.isProf&&S.auth&&S.db))return 0;const ts=S.shared||{},want={};let n=0;
@@ -885,7 +895,8 @@ async function boot(){
     const em=myEmail();S.isProf=authOk()&&PROF_EMAILS.map(x=>x.toLowerCase()).includes(em);
     if(authOk()&&!S.isProf){try{const r=await fbAdapter(u).doc('roster/'+ekey(em)).get();S.member=!!r.exists;S.rosterNome=(r.data()||{}).nome||''}catch(e){S.member=false}}
     if(AU.user&&!S.isProf&&!S.member){try{const r=await fbAdapter(u).doc('aval/'+ekey(em)).get();const a=r.exists?r.data():null;S.isAval=!!(a&&(a.criado||AU.user.emailVerified));S.avalNome=a?.nome||''}catch(e){S.isAval=false}
-      if(!S.isAval){try{const r=await fbAdapter(u).doc('gest/'+ekey(em)).get();const g=r.exists?r.data():null;S.isGest=!!(g&&(g.criado||AU.user.emailVerified)&&g.teams);S.gestNome=g?.nome||'';S.gestTeams=Object.keys(g?.teams||{})}catch(e){S.isGest=false}}}
+      if(!S.isAval){let g=null,gi={};try{const r=await fbAdapter(u).doc('gest/'+ekey(em)).get();g=r.exists?r.data():null}catch(e){}try{const r=await fbAdapter(u).doc('gidx/'+ekey(em)).get();gi=r.exists?(r.data()||{}):{}}catch(e){}
+        const tl=[...new Set([...Object.keys(g?.teams||{}),...Object.keys(gi)])];S.isGest=!!(tl.length&&(g?.criado||AU.user.emailVerified));S.gestNome=g?.nome||Object.values(gi).find(x=>x&&x.nome)?.nome||'';S.gestTeams=tl}}
     S.full=!!(S.isProf||S.member);{let go=null;try{go=sessionStorage.getItem('ms_go');sessionStorage.removeItem('ms_go')}catch(e){}if(AU.user&&S.isAval)S.view='aval';else if(AU.user&&S.isGest)S.view='gest';else if(AU.user&&!S.full)S.view='equipe';else if(go&&AU.user)S.view=S.isProf?'prof':'equipe'}S.db=fbAdapter(u,{fine:!S.isProf});subscribe();if(S.isProf)subEvals();
     S.ready=true;render();return}
   if(!S.hosted){const u=dbUrl();
@@ -904,7 +915,7 @@ function subEvals(){if(S.evSub)return;S.evSub=true;S.db.collection('roster').onS
 function pollDoc(p,cb,ms){let last;const run=async()=>{if(document.hidden&&last!==undefined)return;try{const s=await S.db.doc(p).get();const v=s.exists?clone(s.data()):null,j=JSON.stringify(v);if(j!==last){last=j;cb(v)}}catch(e){}};run();return setInterval(run,ms)}
 const objs=v=>{const m={};Object.entries(v||{}).forEach(([k,x])=>{if(x&&typeof x==='object')m[k]=x});return m};
 function subTeam(tid){const db=S.db;S.subT[tid]=[
-  db.doc('teams/'+tid).onSnapshot(s=>{if(!s.exists){delete S.shared[tid];softRender();return}const t=clone(s.data());t.id=tid;const old=S.shared[tid],dk=dirty[tid];if(old&&dk&&dk.size)dk.forEach(k=>t[k]=old[k]);S.shared[tid]=t;lkSync(t);if(S.teamId===tid)monitorSoon(tid,4000);softRender()}),
+  db.doc('teams/'+tid).onSnapshot(s=>{if(!s.exists){delete S.shared[tid];softRender();return}const t=clone(s.data());t.id=tid;const old=S.shared[tid],dk=dirty[tid];if(old&&dk&&dk.size)dk.forEach(k=>t[k]=old[k]);S.shared[tid]=t;lkSync(t);if(S.teamId===tid)monitorSoon(tid,4000);gidxSoon(tid);softRender()}),
   db.doc('msgs/'+tid).onSnapshot(s=>{if(s.exists)S.msgs[tid]=clone(s.data());else delete S.msgs[tid];softRender()}),
   pollDoc('ativ2/'+tid,v=>{(S.ativ||={})[tid]=v||{};softRender()},60000),
   pollDoc('pareceres/'+tid,v=>{(S.par||={})[tid]=v||{};softRender()},60000),
@@ -1352,7 +1363,7 @@ function rulesObj(){const em=PROF_EMAILS.map(e=>e.toLowerCase());
   const PROF="("+SIG+" && ("+em.map(e=>"auth.token.email.toLowerCase() == '"+e+"'").join(' || ')+"))";
   const TURMA="("+SIG+" && root.child('mostra_ps_prof/roster/' + "+K+").exists())";
   const AVAL="(auth != null && root.child('mostra_ps_prof/aval/' + "+K+").exists() && (auth.token.email_verified == true || root.child('mostra_ps_prof/aval/' + "+K+" + '/criado').val() == true))";
-  const GEST=tid=>"(auth != null && root.child('mostra_ps_prof/gest/' + "+K+" + '/teams/' + "+tid+").exists() && (auth.token.email_verified == true || root.child('mostra_ps_prof/gest/' + "+K+" + '/criado').val() == true))";
+  const GEST=tid=>"(auth != null && (root.child('mostra_ps/gidx/' + "+K+" + '/' + "+tid+").exists() || root.child('mostra_ps_prof/gest/' + "+K+" + '/teams/' + "+tid+").exists()) && (auth.token.email_verified == true || root.child('mostra_ps_prof/gest/' + "+K+" + '/criado').val() == true))";
   const MEMB=tid=>"root.child('mostra_ps/teams/' + "+tid+" + '/acl/' + "+K+").exists()";
   return{rules:{".read":false,".write":false,
     mostra_ps:{".read":PROF,".write":PROF,
@@ -1360,6 +1371,8 @@ function rulesObj(){const em=PROF_EMAILS.map(e=>e.toLowerCase());
       resumo:{".read":true,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       fp:{".read":TURMA,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       mt:{$k:{".read":SIG+" && $k == "+K,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}}},
+      gidx:{$k:{".read":"auth != null && $k == "+K,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}}},
+      gidx_t:{$tid:{".read":TURMA+" && "+MEMB('$tid'),".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       aval_rasc:{$k:{".read":AVAL+" && $k == "+K,".write":AVAL+" && $k == "+K}},
       pareceres:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$k:{".read":AVAL+" && $k == "+K,".write":AVAL+" && $k == "+K}}},
       teams:{".read":AVAL,$tid:{".read":"("+TURMA+" && data.child('acl/' + "+K+").exists()) || "+GEST('$tid'),".write":PROF+" || ("+TURMA+" && newData.exists() && (data.exists() ? data.child('acl/' + "+K+").exists() : newData.child('acl/' + "+K+").exists()))",
@@ -1565,8 +1578,9 @@ function tCadastro(t){const c=cfg();return`<div class="panel"><h3>Dados da equip
   <div class="small" style="font-weight:600;margin-top:18px">Gestor(a) da organização-alvo (até 3)</div>
   <p class="small muted" style="margin:2px 0 6px">Pessoa(s) da organização que acompanham o projeto com a equipe. Informe o e-mail correto: é com ele que o(a) gestor(a) entra na plataforma.</p>
   ${tableEd('info.gestores',[{f:'nome',l:'Nome completo'},{f:'cargo',l:'Cargo ou função'},{f:'email',l:'E-mail'},{f:'tel',l:'Telefone/WhatsApp'}],t.info.gestores,'',3,'gestores')}
+  ${S.auth&&gestsOf(t).length?`<p class="small" style="margin:6px 0 10px">${gestsOf(t).map(g=>{const k=isEmail(g.email)?ekey(g.email):'';return esc(g.nome||g.email||'Gestor(a)')+' '+(!k?'<span class="tag">informe um e-mail válido</span>':S.gkT?.[t.id]?.[k]?'<span class="tag ok">acesso liberado</span>':'<span class="tag">liberando…</span>')}).join(' · ')}</p>`:''}
   <details class="ginst" open><summary>Como o(a) gestor(a) acessa a plataforma</summary><ol>
-   <li><b>Cadastro:</b> a equipe informa nesta tabela o nome e o <b>e-mail</b> do(a) gestor(a). O acesso é liberado automaticamente pelo professor.</li>
+   <li><b>Cadastro:</b> a equipe informa nesta tabela o nome e o <b>e-mail</b> do(a) gestor(a). O acesso é <b>liberado automaticamente pelo sistema</b> assim que o cadastro é salvo, sem depender do professor.</li>
    <li><b>Entrada:</b> o(a) gestor(a) abre o site, clica em <b>ÁREA DA EQUIPE E DOS GESTORES</b> e entra com o próprio e-mail, como os alunos:
      <ul><li><b>Gmail ou conta Google:</b> clique em <b>Entrar com Google</b>; não precisa criar senha.</li>
      <li><b>Hotmail, Outlook, Yahoo ou outro:</b> digite o e-mail, crie uma senha de pelo menos 6 caracteres, clique em <b>Criar minha senha</b> e confirme o e-mail pelo link recebido (veja também o spam). Nos próximos acessos, use <b>Entrar</b>.</li></ul></li>
@@ -1923,7 +1937,7 @@ function orgThread(t){const c=cfg(),l=orgList(t.id);return`<div class="thread">$
 function aprovNote(t){const a=Object.values(aprovs()[t.id]||{}).filter(x=>x&&x.at).sort((x,y)=>y.at-x.at)[0];return a?`<div class="note ok"><strong>Proposta aprovada pela organização.</strong> ${esc(a.nome||'')} aprovou em ${fdt(a.at)}.${a.obs?` Comentário: “${esc(a.obs)}”`:''}</div>`:''}
 function tMsgsOrg(t){const c=cfg(),G=gestsOf(t),acc=S.gests||{};
   return`<div class="panel"><h3>Mensagens com a organização</h3><p class="muted small">Canal entre a equipe, ${G.length?'o(s) gestor(es) de '+esc(t.info.org||'organização'):'os gestores da organização (cadastrem na aba Cadastro)'} e o professor. Usem para validar informações, agendar conversas, pedir aprovação de etapas e convidar para a defesa. O canal interno com o professor continua na outra aba e não é visto pelos gestores.</p>
-  ${G.length?`<p class="small">Gestores: ${G.map(g=>esc(g.nome||g.email)+(S.isProf&&isEmail(g.email)?(acc[ekey(g.email)]?' <span class="tag ok">com acesso</span>':' <span class="tag">sem acesso</span>'):'')).join(' · ')}</p>`:''}
+  ${G.length?`<p class="small">Gestores: ${G.map(g=>esc(g.nome||g.email)+(S.auth&&(S.isProf||S.member)&&isEmail(g.email)?((acc[ekey(g.email)]?.teams?.[t.id]||S.gkT?.[t.id]?.[ekey(g.email)])?' <span class="tag ok">com acesso</span>':' <span class="tag">sem acesso</span>'):'')).join(' · ')}</p>`:''}
   ${aprovNote(t)}${orgThread(t)}
   <label class="f">Mensagem para a organização<textarea id="org-txt" style="min-height:90px"></textarea></label><button class="btn" data-act="org-send" data-id="${t.id}">Enviar à organização</button></div>`}
 /* área do gestor */
@@ -1944,11 +1958,11 @@ function vGest(){const c=cfg();if(!AU.user)return'';const ids=(S.gestTeams||[]).
 /* professor: gestores */
 function pGests(){const ts=Object.values(teams()).map(norm).sort((a,b)=>String(a.info.startup).localeCompare(String(b.info.startup))),acc=S.gests||{};
   const rows=[];ts.forEach(t=>gestsOf(t).forEach(g=>rows.push({t,g,k:isEmail(g.email)?ekey(g.email):''})));
-  return`<div class="panel"><h3>Acesso dos gestores das organizações</h3><p class="small muted">O acesso é liberado automaticamente quando a equipe cadastra o e-mail do(a) gestor(a) na aba Cadastro (a liberação é gravada quando você abre a plataforma como professor). O(a) gestor(a) entra pela <b>ÁREA DA EQUIPE E DOS GESTORES</b> do mesmo jeito que os alunos: <b>Entrar com Google</b> (conta Google) ou <b>Criar minha senha</b> e confirmar o e-mail (Hotmail, Outlook e outros). Ele(a) vê apenas o projeto da sua organização, o canal de mensagens com a equipe e o professor e o botão para aprovar a proposta. Não vê participação, diagnóstico, notas, pareceres nem as mensagens internas.</p>
+  return`<div class="panel"><h3>Acesso dos gestores das organizações</h3><p class="small muted">O acesso é liberado automaticamente pelo sistema assim que a equipe cadastra o e-mail do(a) gestor(a) na aba Cadastro e o cadastro é salvo; não depende de você. O(a) gestor(a) entra pela <b>ÁREA DA EQUIPE E DOS GESTORES</b> do mesmo jeito que os alunos: <b>Entrar com Google</b> (conta Google) ou <b>Criar minha senha</b> e confirmar o e-mail (Hotmail, Outlook e outros). Ele(a) vê apenas o projeto da sua organização, o canal de mensagens com a equipe e o professor e o botão para aprovar a proposta. Não vê participação, diagnóstico, notas, pareceres nem as mensagens internas.</p>
 
    ${rows.length?`<div class="scroll"><table><thead><tr><th>Equipe</th><th>Organização</th><th>Gestor(a)</th><th>E-mail</th><th>Aprovação</th><th>Acesso</th></tr></thead><tbody>
-   ${rows.map(({t,g,k})=>{const a=k&&acc[k],ap=k&&(aprovs()[t.id]||{})[k];return`<tr><td>${esc(t.info.startup)}</td><td>${esc(t.info.org)}</td><td>${esc(g.nome)}${g.cargo?`<div class="small muted">${esc(g.cargo)}</div>`:''}</td><td>${esc(g.email||'')}</td><td>${ap?`<span class="tag ok">aprovou em ${fdt(ap.at)}</span>`:'<span class="muted small">—</span>'}</td>
-     <td>${!k?'<span class="small muted">sem e-mail válido</span>':a&&a.teams?.[t.id]?`<span class="tag ok">liberado</span> <button class="btn ghost sm" data-act="g-inv" data-id="${t.id}" data-k="${k}">Convite (e-mail)</button>`:'<span class="tag">liberando…</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="muted">Nenhum gestor cadastrado pelas equipes ainda.</p>'}</div>
+   ${rows.map(({t,g,k})=>{const a=k&&acc[k],lib=k&&((a&&a.teams?.[t.id])||S.gkT?.[t.id]?.[k]),ap=k&&(aprovs()[t.id]||{})[k];return`<tr><td>${esc(t.info.startup)}</td><td>${esc(t.info.org)}</td><td>${esc(g.nome)}${g.cargo?`<div class="small muted">${esc(g.cargo)}</div>`:''}</td><td>${esc(g.email||'')}</td><td>${ap?`<span class="tag ok">aprovou em ${fdt(ap.at)}</span>`:'<span class="muted small">—</span>'}</td>
+     <td>${!k?'<span class="small muted">sem e-mail válido</span>':lib?`<span class="tag ok">liberado</span> <button class="btn ghost sm" data-act="g-inv" data-id="${t.id}" data-k="${k}">Convite (e-mail)</button>`:'<span class="tag">liberando…</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="muted">Nenhum gestor cadastrado pelas equipes ainda.</p>'}</div>
   <div class="panel"><h3>Mensagem institucional aos gestores</h3><p class="small muted">Para convites, agradecimentos ou pedidos de avaliação da parceria. A mensagem entra no canal "Mensagens com a organização" de cada equipe escolhida (a equipe também vê). O botão de e-mail abre o seu programa de e-mail com os gestores em cópia oculta.</p>
    <label class="f">Enviar para<select id="gi-dest"><option value="">Todas as organizações</option>${ts.map(t=>`<option value="${t.id}" ${S.giDest===t.id?'selected':''}>${esc(t.info.org)} (${esc(t.info.startup)})</option>`).join('')}</select></label>
    <label class="f">Mensagem<textarea id="gi-txt" style="min-height:140px">${esc(S.giTxt||'')}</textarea></label>
@@ -2160,7 +2174,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
     try{const cr=await gestCreate(gg.nome||em,em,pw,x.id);const link=/^https?:/.test(location.protocol)?location.href.split('#')[0]:'';
       S.gMsg=cr?`<b>Acesso criado para ${esc(gg.nome||em)} (${esc(x.info.org)}).</b> Envie a ele(a):\n\nOlá! Você foi cadastrado(a) para acompanhar o projeto social que a equipe ${esc(x.info.startup)} (Engenharia de Produção, UFAM) está elaborando para ${esc(x.info.org)}.\nAcesse ${esc(link||'o site da Mostra')}, clique em ÁREA DA EQUIPE E DOS GESTORES e, na opção 2 (e-mail e senha), use "Já tenho senha":\nE-mail: ${esc(em)}\nSenha: ${esc(pw)}`:`<b>Acesso vinculado para ${esc(gg.nome||em)}.</b> Já existia uma conta com o e-mail ${esc(em)}, por isso a senha não foi alterada. Peça para entrar com a senha que já usa ou clicar em "Esqueci minha senha" na Área da equipe e dos gestores.`}catch(er){toast(authMsg(er))}render();break}
   case'g-del':{if(!S.isProf)break;const a=(S.gests||{})[d.k];if(!a)break;const ok=await ask({title:'Remover o acesso de '+(a.nome||'gestor')+'?',body:'Ele(a) deixa de ver o projeto desta organização. As mensagens já enviadas continuam no canal.',ok:'Remover'});if(!ok)break;
-    try{const tm=Object.assign({},a.teams||{});delete tm[d.id];if(Object.keys(tm).length)await S.db.doc('gest/'+d.k).set(Object.assign({},a,{teams:tm}));else await S.db.doc('gest/'+d.k).delete();toast('Acesso removido.')}catch(er){toast('Não foi possível remover.')}break}
+    try{S.db.doc('gidx/'+d.k+'/'+d.id).delete().catch(()=>{});const tm=Object.assign({},a.teams||{});delete tm[d.id];if(Object.keys(tm).length)await S.db.doc('gest/'+d.k).set(Object.assign({},a,{teams:tm}));else await S.db.doc('gest/'+d.k).delete();toast('Acesso removido.')}catch(er){toast('Não foi possível remover.')}break}
   case'g-reset':{if(!S.isProf||!AU.U)break;const a=(S.gests||{})[d.k];if(!a)break;try{await AU.U.sendPasswordResetEmail(AU.auth,a.email);toast('E-mail de redefinição enviado a '+a.email+'.')}catch(er){toast(authMsg(er))}break}
   case'gi-send':{if(!S.isProf)break;const v=(S.giTxt||$('#gi-txt')?.value||'').trim();if(!v){toast('Escreva a mensagem.');break}const ids=S.giDest?[S.giDest]:Object.keys(teams());const ok=await ask({title:'Enviar a mensagem institucional?',body:`Ela será publicada no canal com a organização de ${ids.length} equipe(s).`,ok:'Enviar'});if(!ok)break;
     try{for(const id of ids)await sendOrg(id,'prof',v);S.giTxt='';toast('Mensagem enviada.')}catch(er){toast('Falha ao enviar para algumas equipes.')}render();break}
