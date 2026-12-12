@@ -1037,9 +1037,11 @@ function subGest(){const db=S.db;S.shared={};
     pollDoc('aprov/'+tid,v=>{(S.aprov||={})[tid]=v||{};softRender()},60000)})}
 /* ---- número de acessos: base estimada pelo professor + visitas contadas ---- */
 const accTotal=()=>S.acc?(+S.acc.base||0)+(+S.acc.n||0):null;
-async function accHit(){if(!S.db||S.accHitDone)return;S.accHitDone=1;try{if(sessionStorage.getItem('mps_acc'))return}catch(e){}
-  for(let i=0;i<4;i++){try{const r=await S.db.doc('public/acessos').get(),v=r.exists?(r.data()||{}):{},n=(+v.n||0)+1;await S.db.doc('public/acessos/n').set(n);S.acc=Object.assign({},v,{n});try{sessionStorage.setItem('mps_acc','1')}catch(e){}renderStatus();return}catch(e){await new Promise(z=>setTimeout(z,300+Math.random()*600))}}}
-function accStart(){if(!S.db||S.accPoll)return;S.accPoll=1;pollDoc('public/acessos',v=>{S.acc=v||{};renderStatus();if(S.view==='dash')softRender()},60000);accHit()}
+async function accHit(){if(!S.db||S.accHitDone)return;S.accHitDone=1;
+  for(let i=0;i<4;i++){try{const r=await S.db.doc('public/acessos').get(),v=r.exists?(r.data()||{}):{},n=(+v.n||0)+1;await S.db.doc('public/acessos/n').set(n);S.acc=Object.assign({},v,{n});renderStatus();accAutoBase();return}catch(e){await new Promise(z=>setTimeout(z,300+Math.random()*600))}}}
+async function accAutoBase(){if(!(S.isProf&&S.db)||S.accAuto)return;const a=S.acc||{};if(a.base!=null&&a.base!=='')return;S.accAuto=1;
+  setTimeout(async()=>{try{if(!Object.keys(teams()).length){S.accAuto=0;return}const e=await accEstimate();if(e&&e.total>0){await S.db.doc('public/acessos/base').set(e.total);S.acc=Object.assign({},S.acc||{},{base:e.total});S.accEst=e;renderStatus();toast(`Número inicial de acessos definido automaticamente: ${e.total.toLocaleString('pt-BR')} (estimativa pelos acessos dos alunos).`)}}catch(er){S.accAuto=0}},6000)}
+function accStart(){if(!S.db||S.accPoll)return;S.accPoll=1;pollDoc('public/acessos',v=>{S.acc=v||{};renderStatus();accAutoBase();if(S.view==='dash')softRender()},60000);accHit()}
 async function accEstimate(){const ids=Object.keys(teams()),DAY=864e5,dk=t=>new Date(t-4*36e5).toISOString().slice(0,10);let H=[];
   for(const id of ids){try{const r=await S.db.doc('hist/'+id).get();H=H.concat(Object.values(r.exists?(r.data()||{}):{}).filter(e=>e&&e.t0&&e.by&&e.by!=='prof'))}catch(e){}}
   const pairs=new Set(H.map(e=>e.by+'|'+dk(e.t0))),users=new Set(H.map(e=>e.by)),hs=H.length?Math.min(...H.map(e=>e.t0)):PSPLIT,now=Date.now();
@@ -1289,7 +1291,7 @@ function tableEd(key,cols,rows,dis,max,unit){return`<div class="scroll"><table c
  </tbody></table></div>${rows.length?'':'<p class="muted small">Nenhuma linha ainda.</p>'}${dis?'':max&&rows.length>=max?`<p class="small muted" style="margin-top:8px">Limite de ${max} ${({gestores:'gestores(as)'})[unit]||unit||'linhas'} atingido.</p>`:`<button class="btn ghost sm" data-act="addrow" data-key="${key}" style="margin-top:8px">Adicionar ${({integrantes:'integrante',gestores:'gestor(a)'})[unit]||'linha'}</button>`}`}
 
 /* ============ cabeçalho e navegação ============ */
-function renderStatus(){const c=cfg();
+function renderStatus(){const c=cfg();if(S.isProf&&S.acc&&!S.accAuto)setTimeout(accAutoBase,0);
   document.title='Mostra de Projetos Solidários '+(c.ano||'');
   const mode=!S.ready?'Conectando…':S.fb?(S.fbOk===false?'Sem conexão com o banco de dados':'Banco de dados conectado'):S.db?(S.readOnly?'Somente leitura; suas edições ficam neste navegador':'Banco compartilhado ativo'):'Modo local: dados só neste navegador';
   const sv={ok:'Tudo salvo',pend:'Salvando…',err:'Falha ao salvar; tentando de novo'}[S.save];
@@ -2408,7 +2410,7 @@ function pRes(){const r=ranking(),P=pub(),E=evals(),nfb=Object.values(E).filter(
   <div class="row" style="margin-top:14px"><button class="btn" data-act="pub-res" ${r.length?'':'disabled'}>${P.resultado?'Atualizar resultado publicado':'Publicar resultado no edital'}</button>${P.resultado?`<button class="btn danger" data-act="unpub-res">Retirar resultado do ar</button><span class="small muted">Publicado em ${fdt(P.resultado.at)}</span>`:''}</div></div>
   <div class="panel"><h3>Feedback para as equipes</h3><p class="small muted">${nfb} equipe(s) com comentários escritos. Ao liberar, cada equipe passa a ver os comentários no topo da própria área, para revisar o projeto antes da versão final.</p>
   <div class="row"><button class="btn" data-act="pub-fb" ${nfb?'':'disabled'}>${P.feedback?'Atualizar feedback liberado':'Liberar feedback às equipes'}</button>${P.feedback?`<button class="btn danger" data-act="unpub-fb">Ocultar feedback</button><span class="small muted">Liberado em ${fdt(P.feedback.at)}</span>`:''}</div></div>`}
-function pAcessos(){const a=S.acc||{},e=S.accEst;return`<div class="panel"><h3>Número de acessos</h3><p class="small muted">O indicador no topo da página soma o <b>número inicial</b> (estimativa dos acessos antes de o contador existir) com as <b>visitas contadas</b> automaticamente desde então. Cada visita conta uma vez por aba aberta, em qualquer dispositivo.</p>
+function pAcessos(){const a=S.acc||{},e=S.accEst;return`<div class="panel"><h3>Número de acessos</h3><p class="small muted">O indicador no topo da página soma o <b>número inicial</b> (estimativa dos acessos antes de o contador existir) com as <b>visitas contadas</b> automaticamente desde então. Cada abertura da página conta um acesso, em qualquer dispositivo. Se o número inicial ainda não tiver sido definido, a plataforma calcula e grava a estimativa automaticamente quando você entra como professor.</p>
   <div class="row" style="gap:18px;margin:6px 0 10px"><div>Número inicial: <b>${(+a.base||0).toLocaleString('pt-BR')}</b></div><div>Visitas contadas: <b>${(+a.n||0).toLocaleString('pt-BR')}</b></div><div>Total exibido: <b>${(accTotal()||0).toLocaleString('pt-BR')}</b></div></div>
   <button class="btn ghost sm" data-act="acc-est">Estimar pelos acessos dos alunos</button>
   ${e?`<div class="note info" style="margin-top:10px"><b>Estimativa: ${e.total.toLocaleString('pt-BR')} acessos</b> desde 06/10/2026.<br>
@@ -2522,7 +2524,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
         if(ad&&ad.teams?.[tid]){await S.db.doc('arquivo/'+e+'/teams/'+tid+'/p1').set(t);await S.db.doc('arquivo/'+e+'/teams/'+tid+'/info/startup').set(st);await S.db.doc('arquivo/'+e+'/teams/'+tid+'/info/org').set(og);
           ad.teams[tid].p1=t;ad.teams[tid].info.startup=st;ad.teams[tid].info.org=og;(ad.rank||[]).forEach(r=>{if(r.id===tid){r.titulo=t;r.startup=st;r.org=og}})}}
       S.pedit=null;toast('Dados do projeto corrigidos.')}catch(er){toast('Não foi possível salvar a correção.')}render();break}
-  case'acc-info':{await ask({title:`${(accTotal()||0).toLocaleString('pt-BR')} acessos`,body:'Número de vezes que a plataforma foi aberta desde a sua criação (06/10/2026), em qualquer dispositivo. Cada visita conta uma vez; recarregar a mesma aba não conta de novo. Inclui uma estimativa inicial dos acessos dos alunos antes de o contador existir.',ok:'Fechar',cancel:''});break}
+  case'acc-info':{await ask({title:`${(accTotal()||0).toLocaleString('pt-BR')} acessos`,body:'Número de vezes que a plataforma foi aberta desde a sua criação (06/10/2026), em qualquer dispositivo. Cada abertura da página conta um acesso. Inclui uma estimativa inicial dos acessos dos alunos antes de o contador existir.',ok:'Fechar',cancel:''});break}
   case'acc-est':{if(!S.isProf||!S.db)break;b.disabled=true;toast('Calculando a partir das atividades dos alunos…');try{S.accEst=await accEstimate()}catch(e){toast('Não foi possível calcular.')}render();break}
   case'acc-set':{if(!S.isProf||!S.db)break;const v=Math.max(0,Math.round(+($('#acc-base')?.value||0)));try{await S.db.doc('public/acessos/base').set(v);S.acc=Object.assign({},S.acc||{},{base:v});toast('Número inicial de acessos definido.');renderStatus()}catch(e){toast('Não foi possível salvar.')}render();break}
   case'arq-pdf':{try{const{x,c}=await arqTeamLoad(d.e||S.arqId,d.id||S.arqTeam);toast('Na janela de impressão, escolha Salvar como PDF (papel A4, margens Nenhuma).');await printDoc(docFile(x,c),docName(x))}catch(er){toast('Não foi possível gerar o PDF.')}break}
