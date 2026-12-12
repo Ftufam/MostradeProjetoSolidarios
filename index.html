@@ -904,7 +904,7 @@ async function closeMostra(){const c=cfg(),ts=teams();let id=String(c.ano||new D
   if(S.db){await S.db.doc('arquivo/'+id).set(data);await S.db.doc('arquivo_prof/'+id).set({at:data.at,evals:clone(evals()),msgs:clone(msgs())});
     const chk=await S.db.doc('arquivo/'+id).get();if(!chk.exists)throw new Error('arquivo não gravado');
     await S.db.doc('arquivo_txt/'+id).set(tx);await S.db.doc('arquivo_idx/'+id).set(idx);
-    await Promise.all([...Object.keys(S.shared).map(k=>S.db.doc('teams/'+k).delete()),...Object.keys(S.evals).map(k=>S.db.doc('evals/'+k).delete()),...Object.keys(S.pub).map(k=>S.db.doc('public/'+k).delete()),...Object.keys(S.msgs).map(k=>S.db.doc('msgs/'+k).delete()),...Object.keys(S.codes||{}).map(k=>S.db.doc('codes/'+k).delete()),...Object.keys(S.ativ||{}).map(k=>S.db.doc('ativ2/'+k).delete()),...Object.keys(S.pcodes||{}).map(k=>S.db.doc('pcodes/'+k).delete()),...['mt','resumo','fp'].map(k=>S.db.doc(k).delete().catch(()=>{}))]);S.mt={};S.resumo={};S.fp={};S.codes={};S.ativ={};S.pcodes={};
+    await Promise.all([...Object.keys(S.shared).map(k=>S.db.doc('teams/'+k).delete()),...Object.keys(S.evals).map(k=>S.db.doc('evals/'+k).delete()),...Object.keys(S.pub).filter(k=>k!=='acessos').map(k=>S.db.doc('public/'+k).delete()),...Object.keys(S.msgs).map(k=>S.db.doc('msgs/'+k).delete()),...Object.keys(S.codes||{}).map(k=>S.db.doc('codes/'+k).delete()),...Object.keys(S.ativ||{}).map(k=>S.db.doc('ativ2/'+k).delete()),...Object.keys(S.pcodes||{}).map(k=>S.db.doc('pcodes/'+k).delete()),...['mt','resumo','fp'].map(k=>S.db.doc(k).delete().catch(()=>{}))]);S.mt={};S.resumo={};S.fp={};S.codes={};S.ativ={};S.pcodes={};
     S.shared={};S.evals={};S.pub={};S.msgs={};S.arqIdx[id]=idx}
   else{LS.arq[id]=data;LS.arqIdx[id]=idx;LS.arqTxt[id]=tx;LS.evals={};LS.pub={};LS.msgs={}}
   LS.teams={};LS.my=[];saveLS();S.arq[id]=data;await saveCfg(next);return id}
@@ -1009,7 +1009,7 @@ function subTeam(tid){const db=S.db;S.subT[tid]=[
 function subStudent(){const db=S.db;S.subT={};
   /* aluno: lê só a própria equipe (ao vivo) e, das outras, apenas o resumo do dashboard e a impressão digital da similaridade */
   pollDoc('config/edital',v=>{S.cfgDoc=v;S.cfgReady=true;softRender()},60000);
-  pollDoc('public',v=>{S.pub=objs(v);softRender()},60000);
+  pollDoc('public',v=>{S.pub=objs(v);delete S.pub.acessos;softRender()},60000);
   pollDoc('arquivo_idx',v=>{S.arqIdx=objs(v);softRender()},600000);
   pollDoc('legado',v=>{S.legado=objs(v);softRender()},600000);
   pollDoc('arquivo_txt',v=>{S.arqTxt=v||{};shCache.clear();if(S.teamId)monitorSoon(S.teamId,4000);softRender()},600000);
@@ -1025,7 +1025,7 @@ function avSetTeams(list){const db=S.db;S.avTeams=list;(S.avPolls||[]).forEach(c
 async function avMigrate(){if(S.avMig||!AU.user?.uid)return;S.avMig=true;const K=avKey(),U=AU.user.uid;
   for(const id of Object.keys(S.rasc||{})){if(!(S.rasc[id]||{}).sent)continue;try{const r=await S.db.doc('pareceres/'+id+'/'+K).get();if(r.exists){const d=clone(r.data());delete d.nome;await S.db.doc('pareceres/'+id+'/'+U).set(d);await S.db.doc('pareceres/'+id+'/'+K).delete()}}catch(e){}}}
 function subAval(){const db=S.db;/* avaliador: poucas conexões abertas (uma só ao vivo, para as equipes) */
-  pollDoc('config/edital',v=>{S.cfgDoc=v;S.cfgReady=true;softRender()},60000);pollDoc('public',v=>{S.pub=objs(v);softRender()},120000);pollDoc('resumo',v=>{S.resumo=objs(v);softRender()},120000);
+  pollDoc('config/edital',v=>{S.cfgDoc=v;S.cfgReady=true;softRender()},60000);pollDoc('public',v=>{S.pub=objs(v);delete S.pub.acessos;softRender()},120000);pollDoc('resumo',v=>{S.resumo=objs(v);softRender()},120000);
   avSetTeams(S.avTeams||null);
   if(AU.user?.uid){S.db.doc('avuid/'+avKey()).set(AU.user.uid).catch(()=>{});setTimeout(avMigrate,4000)}
   pollDoc('aval/'+ekey(myEmail()),v=>{if(!v)return;S.avalNome=v.nome||S.avalNome;const nl=avTeamsOf(v);if(JSON.stringify(nl)!==JSON.stringify(S.avTeams))avSetTeams(nl)},30000);
@@ -1038,19 +1038,31 @@ function subGest(){const db=S.db;S.shared={};
 /* ---- número de acessos: base estimada pelo professor + visitas contadas ---- */
 const accTotal=()=>S.acc?(+S.acc.base||0)+(+S.acc.n||0):null;
 async function accHit(){if(!S.db||S.accHitDone)return;S.accHitDone=1;
-  for(let i=0;i<4;i++){try{const r=await S.db.doc('public/acessos').get(),v=r.exists?(r.data()||{}):{},n=(+v.n||0)+1;await S.db.doc('public/acessos/n').set(n);S.acc=Object.assign({},v,{n});renderStatus();accAutoBase();return}catch(e){await new Promise(z=>setTimeout(z,300+Math.random()*600))}}}
-async function accAutoBase(){if(!(S.isProf&&S.db)||S.accAuto)return;const a=S.acc||{};if(a.base!=null&&a.base!=='')return;S.accAuto=1;
-  setTimeout(async()=>{try{if(!Object.keys(teams()).length){S.accAuto=0;return}const e=await accEstimate();if(e&&e.total>0){await S.db.doc('public/acessos/base').set(e.total);S.acc=Object.assign({},S.acc||{},{base:e.total});S.accEst=e;renderStatus();toast(`Número inicial de acessos definido automaticamente: ${e.total.toLocaleString('pt-BR')} (estimativa pelos acessos dos alunos).`)}}catch(er){S.accAuto=0}},6000)}
+  /* soma atômica no servidor (ServerValue.increment): não perde acessos simultâneos */
+  for(let i=0;i<3;i++){try{await S.db.doc('public/acessos/n').set({'.sv':{increment:1}});S.accErr=null;const r=await S.db.doc('public/acessos').get();S.acc=r.exists?(r.data()||{}):{};renderStatus();accAutoBase();return}
+    catch(e){S.accErr=e&&e.code==='invalid_argument'?'regras':'rede';await new Promise(z=>setTimeout(z,400+Math.random()*600))}}
+  console.warn('[acessos] não foi possível registrar o acesso:',S.accErr);renderStatus()}
+async function accAutoBase(){if(!(S.isProf&&S.db)||S.accAuto)return;const a=S.acc||{};if(+a.base>0)return;S.accAuto=1;
+  setTimeout(async()=>{try{const e=await accEstimate();if(e&&e.total>0){await S.db.doc('public/acessos/base').set(e.total);S.acc=Object.assign({},S.acc||{},{base:e.total});S.accEst=e;renderStatus();toast(`Número inicial de acessos definido automaticamente: ${e.total.toLocaleString('pt-BR')} (estimativa pelos acessos dos alunos).`)}}catch(er){S.accAuto=0}},6000)}
 function accStart(){if(!S.db||S.accPoll)return;S.accPoll=1;pollDoc('public/acessos',v=>{S.acc=v||{};renderStatus();accAutoBase();if(S.view==='dash')softRender()},60000);accHit()}
-async function accEstimate(){const ids=Object.keys(teams()),DAY=864e5,dk=t=>new Date(t-4*36e5).toISOString().slice(0,10);let H=[];
-  for(const id of ids){try{const r=await S.db.doc('hist/'+id).get();H=H.concat(Object.values(r.exists?(r.data()||{}):{}).filter(e=>e&&e.t0&&e.by&&e.by!=='prof'))}catch(e){}}
-  const pairs=new Set(H.map(e=>e.by+'|'+dk(e.t0))),users=new Set(H.map(e=>e.by)),hs=H.length?Math.min(...H.map(e=>e.t0)):PSPLIT,now=Date.now();
-  const dHist=Math.max(1,(now-hs)/DAY),rate=users.size?pairs.size/(users.size*dHist):0;
-  let pre=0,preUsers=0;const A=ativ();Object.values(A).forEach(tm=>Object.values(tm||{}).forEach(r=>{if(!r||!r.first)return;const ini=Math.max(+r.first,PSTART);if(ini<hs){preUsers++;pre+=((hs-ini)/DAY)*rate}}));
-  return{hist:pairs.size,users:users.size,rate,pre:Math.round(pre),preUsers,hs,total:pairs.size+Math.round(pre)}}
+async function accEstimate(){const DAY=864e5,dk=t=>new Date(t-4*36e5).toISOString().slice(0,10),now=Date.now();
+  /* registro de atividades de TODAS as equipes desde 06/10 (inclui edições já encerradas) */
+  let all={};try{const r=await S.db.doc('hist').get();all=r.exists?(r.data()||{}):{}}catch(e){}
+  const created={},fim={},memb={},nm=t=>Math.max(1,(t?.info?.membros||[]).filter(m=>m&&(m.nome||m.email)).length);
+  Object.values(teams()).forEach(t=>{if(t&&t.id){created[t.id]=+t.createdAt||0;fim[t.id]=now;memb[t.id]=nm(t)}});
+  for(const id of Object.keys(arqIdx())){try{const a=await loadArq(id),at=+(a?.at||arqIdx()[id]?.at)||now;Object.values(a?.teams||{}).forEach(t=>{if(t&&t.id&&!(t.id in created)){created[t.id]=+t.createdAt||0;fim[t.id]=at;memb[t.id]=nm(t)}})}catch(e){}}
+  const E=[];Object.entries(all).forEach(([tid,m])=>Object.values(m||{}).forEach(e=>{if(e&&e.t0&&e.by&&e.by!=='prof'&&e.t0>=PSTART)E.push({tid,by:e.by,t0:+e.t0,t1:+e.t1||+e.t0})}));
+  const pairs=new Set(E.map(e=>e.tid+'|'+e.by+'|'+dk(e.t0))),users=new Set(E.map(e=>e.tid+'|'+e.by));
+  const hs=E.length?Math.min(...E.map(e=>e.t0)):PSPLIT,he=E.length?Math.min(now,Math.max(...E.map(e=>e.t1))+DAY):now,dHist=Math.max(1,(he-hs)/DAY),rate=users.size?pairs.size/(users.size*dHist):0;
+  let pre=0,preUsers=0;const ut={};users.forEach(u=>{const t=u.split('|')[0];ut[t]=(ut[t]||0)+1});
+  Object.entries(ut).forEach(([tid,n])=>{const ini=Math.max(created[tid]||PSTART,PSTART);if(ini<hs){preUsers+=n;pre+=n*((hs-ini)/DAY)*rate}});
+  /* equipes sem registro de atividades (ex.: edições encerradas antes do registro): integrantes x dias de participação x média */
+  const r2=rate||ACC_RATE;let sem=0,semU=0,semT=0;Object.keys(created).forEach(tid=>{if(ut[tid])return;const ini=Math.max(created[tid]||PSTART,PSTART),f=Math.min(fim[tid]||now,now);if(f<=ini)return;semT++;semU+=memb[tid];sem+=memb[tid]*((f-ini)/DAY)*r2});
+  return{hist:pairs.size,users:users.size,rate,pre:Math.round(pre),preUsers,hs,sem:Math.round(sem),semU,semT,rateDef:!rate,total:pairs.size+Math.round(pre)+Math.round(sem),teams:Object.keys(ut).length}}
+const ACC_RATE=2/7; /* média padrão quando não há registro: 2 acessos por aluno por semana */
 function subscribe(){const db=S.db;accStart();if(S.auth&&S.full&&!S.isProf){subStudent();return}if(S.auth&&S.isAval){subAval();return}if(S.auth&&S.isGest){subGest();return}if(S.auth&&!S.full){
     db.doc('config/edital').onSnapshot(s=>{S.cfgDoc=s.exists?clone(s.data()):null;S.cfgReady=true;if(S.draft&&!S.draftDirty)S.draft=null;softRender()},dbErr);
-    db.collection('public').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.pub=m;softRender()},dbErr);
+    db.collection('public').onSnapshot(s=>{const m={};s.docs.forEach(d=>{if(d.id!=='acessos')m[d.id]=clone(d.data())});S.pub=m;softRender()},dbErr);
     db.collection('arquivo_idx').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.arqIdx=m;softRender()},dbErr);
     db.collection('legado').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.legado=m;softRender()},dbErr);
     pollDoc('resumo',v=>{S.resumo=objs(v);softRender()},60000);
@@ -1059,7 +1071,7 @@ function subscribe(){const db=S.db;accStart();if(S.auth&&S.full&&!S.isProf){subS
     db.collection('teams').onSnapshot(s=>{const m={};s.docs.forEach(d=>{const t=clone(d.data());t.id=d.id;const old=S.shared[d.id],dk=dirty[d.id];
         if(old&&dk&&dk.size)dk.forEach(k=>t[k]=old[k]);m[d.id]=t});
       S.shared=m;Object.values(m).forEach(x=>lkSync(x));if(S.isProf){monitorAllSoon();syncAllSoon()}softRender()},dbErr);
-    db.collection('public').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.pub=m;softRender()},dbErr);
+    db.collection('public').onSnapshot(s=>{const m={};s.docs.forEach(d=>{if(d.id!=='acessos')m[d.id]=clone(d.data())});S.pub=m;softRender()},dbErr);
     db.collection('ativ2').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.ativ=m;softRender()},dbErr);
     db.collection('msgs').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.msgs=m;softRender()},dbErr);
     if(S.auth&&S.isProf){db.collection('msgs_org').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.msgsOrg=m;softRender()},dbErr);db.collection('aprov').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.aprov=m;softRender()},dbErr);db.doc('gest').onSnapshot(s=>{S.gests=s.exists?clone(s.data()):{};S.gReady=true;syncAllSoon();softRender()},dbErr)}
@@ -2410,12 +2422,13 @@ function pRes(){const r=ranking(),P=pub(),E=evals(),nfb=Object.values(E).filter(
   <div class="row" style="margin-top:14px"><button class="btn" data-act="pub-res" ${r.length?'':'disabled'}>${P.resultado?'Atualizar resultado publicado':'Publicar resultado no edital'}</button>${P.resultado?`<button class="btn danger" data-act="unpub-res">Retirar resultado do ar</button><span class="small muted">Publicado em ${fdt(P.resultado.at)}</span>`:''}</div></div>
   <div class="panel"><h3>Feedback para as equipes</h3><p class="small muted">${nfb} equipe(s) com comentários escritos. Ao liberar, cada equipe passa a ver os comentários no topo da própria área, para revisar o projeto antes da versão final.</p>
   <div class="row"><button class="btn" data-act="pub-fb" ${nfb?'':'disabled'}>${P.feedback?'Atualizar feedback liberado':'Liberar feedback às equipes'}</button>${P.feedback?`<button class="btn danger" data-act="unpub-fb">Ocultar feedback</button><span class="small muted">Liberado em ${fdt(P.feedback.at)}</span>`:''}</div></div>`}
-function pAcessos(){const a=S.acc||{},e=S.accEst;return`<div class="panel"><h3>Número de acessos</h3><p class="small muted">O indicador no topo da página soma o <b>número inicial</b> (estimativa dos acessos antes de o contador existir) com as <b>visitas contadas</b> automaticamente desde então. Cada abertura da página conta um acesso, em qualquer dispositivo. Se o número inicial ainda não tiver sido definido, a plataforma calcula e grava a estimativa automaticamente quando você entra como professor.</p>
+function pAcessos(){const a=S.acc||{},e=S.accEst;return`<div class="panel"><h3>Número de acessos</h3>${S.accErr==='regras'?'<div class="note warn" style="margin:0 0 10px"><b>O Firebase está recusando a contagem dos acessos.</b> As regras publicadas estão desatualizadas: clique em <b>Copiar regras</b> (nesta aba), cole no Firebase (Realtime Database → Regras) e clique em <b>Publicar</b>. Depois disso, cada abertura da página passa a somar 1.</div>':''}<p class="small muted">O indicador no topo da página soma o <b>número inicial</b> (estimativa dos acessos antes de o contador existir) com as <b>visitas contadas</b> automaticamente desde então. Cada abertura da página conta um acesso, em qualquer dispositivo. Se o número inicial ainda não tiver sido definido, a plataforma calcula e grava a estimativa automaticamente quando você entra como professor.</p>
   <div class="row" style="gap:18px;margin:6px 0 10px"><div>Número inicial: <b>${(+a.base||0).toLocaleString('pt-BR')}</b></div><div>Visitas contadas: <b>${(+a.n||0).toLocaleString('pt-BR')}</b></div><div>Total exibido: <b>${(accTotal()||0).toLocaleString('pt-BR')}</b></div></div>
   <button class="btn ghost sm" data-act="acc-est">Estimar pelos acessos dos alunos</button>
   ${e?`<div class="note info" style="margin-top:10px"><b>Estimativa: ${e.total.toLocaleString('pt-BR')} acessos</b> desde 06/10/2026.<br>
-   • A partir de ${new Date(e.hs).toLocaleDateString('pt-BR')} (registro de atividades): <b>${e.hist.toLocaleString('pt-BR')}</b> acessos, contando cada dia em que cada aluno trabalhou no projeto (${e.users} alunos, média de ${(e.rate*7).toLocaleString('pt-BR',{maximumFractionDigits:1})} acessos por semana).<br>
-   • Antes disso (06/10 até ${new Date(e.hs).toLocaleDateString('pt-BR')}): <b>${e.pre.toLocaleString('pt-BR')}</b> acessos estimados para ${e.preUsers} alunos, aplicando a mesma média semanal ao período em que cada um já participava.<br>
+   ${e.users?`   • A partir de ${new Date(e.hs).toLocaleDateString('pt-BR')} (registro de atividades): <b>${e.hist.toLocaleString('pt-BR')}</b> acessos, contando cada dia em que cada aluno trabalhou no projeto (${e.users} alunos de ${e.teams} equipes, incluindo edições já encerradas; média de ${(e.rate*7).toLocaleString('pt-BR',{maximumFractionDigits:1})} acessos por semana).<br>
+   • Antes disso (06/10 até ${new Date(e.hs).toLocaleDateString('pt-BR')}): <b>${e.pre.toLocaleString('pt-BR')}</b> acessos estimados para ${e.preUsers} alunos, aplicando a mesma média semanal ao período em que cada um já participava.<br>`:''}
+   ${e.semT?`• Equipes sem registro de atividades (${e.semT} equipes, ${e.semU} alunos, da criação da equipe até o encerramento da edição): <b>${e.sem.toLocaleString('pt-BR')}</b> acessos estimados${e.rateDef?' com a média padrão de 2 acessos por aluno por semana':' com a mesma média'}.<br>`:''}
    <span class="small muted">É uma estimativa conservadora: conta no máximo um acesso por aluno por dia e não inclui professor, avaliadores, gestores e visitantes.</span></div>`:''}
   <div class="row" style="margin-top:10px;align-items:flex-end"><label class="f" style="max-width:220px;margin:0">Número inicial<input type="number" min="0" step="1" id="acc-base" value="${e?e.total:(+a.base||0)}"></label><button class="btn sm" data-act="acc-set">Usar como número inicial</button></div></div>`}
 function pDados(){return`${S.hosted?'':pSeguro()}${S.db?pAcessos():''}<div class="panel"><h3>Exportar</h3><div class="row"><button class="btn" data-act="exp-all">Baixar cópia completa (.json)</button><button class="btn ghost" data-act="exp-csv">Baixar planilha-resumo (.csv)</button></div><p class="small muted">A cópia completa traz configurações, equipes, notas e publicações; serve de backup e pode ser reimportada.</p></div>
