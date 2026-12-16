@@ -486,6 +486,7 @@ nav.main .acc-pill,.acc-pill{background:#fff!important;border:1px solid #c4ddd2!
 .top .encontro path:last-child{fill:#f6faf7}
 @media(max-width:700px){.top .encontro{height:22px}.foot .dossel{height:44px;top:-42px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+  .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.mcard{margin:0}
 </style>
 </head>
 <body>
@@ -639,7 +640,7 @@ function dbUrl(){let u=DB_URL;const m=location.hash.match(/db=([^&]+)/);if(!u&&m
   u=(u||'').trim().replace(/\/+$/,'').replace(/\.json$/,'');return /^https?:\/\/[^\s"'<>]+$/.test(u)?u:''}
 function fbAdapter(root,opt={}){
   /* dados de trabalho em /mostra_ps; professor em /mostra_ps_prof; arquivos e histórico em /mostra_ps_arq */
-  const area=p=>{const k=p.split('/')[0];return k==='evals'||k==='arquivo_prof'||k==='codes'||k==='pcodes'||k==='roster'||k==='aval'||k==='avex'||k==='gest'?'mostra_ps_prof':k==='arquivo'||k==='arquivo_files'||k==='hist'?'mostra_ps_arq':'mostra_ps'};
+  const area=p=>{const k=p.split('/')[0];return k==='evals'||k==='arquivo_prof'||k==='codes'||k==='pcodes'||k==='roster'||k==='aval'||k==='avex'||k==='gest'?'mostra_ps_prof':k==='arquivo'||k==='arquivo_files'||k==='hist'||k==='arqacc'||k==='arqacct'||k==='arqaccok'||k==='arqaccok2'?'mostra_ps_arq':'mostra_ps'};
   const[rb,rq]=String(root).split('?');
   const url=async(p,force)=>{const ps=new URLSearchParams(rq||'');if(AUTH()&&AU.user){const tk=await authToken(force);if(tk)ps.set('auth',tk)}const q=ps.toString();return rb+'/'+p+'.json'+(q?'?'+q:'')};
   const req=async(m,p,body)=>{let r;for(let k=0;k<2;k++){try{r=await fetch(await url(area(p)+'/'+p,k>0),{method:m,body:body===undefined?undefined:JSON.stringify(body)})}catch(e){S.fbOk=false;renderStatus();throw{code:'unavailable'}}
@@ -672,7 +673,7 @@ const S={db:null,user:null,dl:null,ready:false,hosted:!!(window.claude&&window.c
   view:'edital',teamId:null,tab:'cadastro',sec:'p1',ptab:'cfg',evalId:null,draft:null,newTeam:null,save:'ok'};
 const cfg=()=>Object.assign({},DEF_CFG,S.db?(S.cfgDoc||{}):(LS.cfg||{}));
 const teams=()=>Object.assign({},S.shared,LS.teams);
-const T=id=>LS.teams[id]||S.shared[id];
+const T=id=>LS.teams[id]||S.shared[id]||(S.arqEd&&S.arqEd.id===id?S.arqEd.t:null);
 const cur=()=>S.teamId?T(S.teamId):null;
 const evals=()=>S.db?S.evals:LS.evals;
 const pub=()=>S.db?S.pub:LS.pub;
@@ -798,7 +799,7 @@ function tHist(t){if(!S.isProf)return'';histLoad(t.id);const h=S.hist?.[t.id]||{
   ${h.loading&&!h.at?'<p class="muted">Carregando o histórico…</p>':h.err?'<div class="note bad">Não foi possível carregar o histórico. Confira a conexão e clique em Atualizar.</div>':!F.length?'<p class="muted">Nenhuma edição registrada com esses filtros.</p>':''}
   ${SH.map(e=>`<div class="hent"><div class="hh"><strong>${esc(e.nome||'')}</strong><span class="tag">${esc(hLabel(e.k))}</span><span class="small muted">${fdt(e.t0)}${e.t1-e.t0>60000?' até '+new Date(e.t1).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):''}, ${e.n} salvamento(s)</span><span class="pt-ok">+${e.wa||0}</span><span class="pt-bad">−${e.wr||0}</span></div>${e.add?`<div class="hadd">${esc(e.add)}</div>`:''}${e.rem?`<div class="hrem">${esc(e.rem)}</div>`:''}</div>`).join('')}
   ${F.length>SH.length?`<p class="small muted">Mostrando os ${SH.length} registros mais recentes de ${F.length}. Use os filtros ou baixe o histórico para ver todos.</p>`:''}</div>`}
-const arqIdx=()=>S.db?S.arqIdx:LS.arqIdx;
+const arqIdx=()=>{const m=(S.db?S.arqIdx:LS.arqIdx)||{};for(const k in m){const x=m[k];if(x&&x.proj&&!Array.isArray(x.proj))x.proj=Object.keys(x.proj).sort((a,b)=>a-b).map(i=>x.proj[i]).filter(Boolean)}return m};
 const arqTxt=()=>S.db?S.arqTxt:LS.arqTxt;
 const legado=()=>S.db?S.legado:{};
 const msgList=id=>Object.values(msgs()[id]||{}).filter(m=>m&&m.txt).sort((a,b)=>a.at-b.at);
@@ -904,10 +905,86 @@ async function closeMostra(){const c=cfg(),ts=teams();let id=String(c.ano||new D
   if(S.db){await S.db.doc('arquivo/'+id).set(data);await S.db.doc('arquivo_prof/'+id).set({at:data.at,evals:clone(evals()),msgs:clone(msgs())});
     const chk=await S.db.doc('arquivo/'+id).get();if(!chk.exists)throw new Error('arquivo não gravado');
     await S.db.doc('arquivo_txt/'+id).set(tx);await S.db.doc('arquivo_idx/'+id).set(idx);
+    try{const M=await arqAccSources(id,tt,ts);await arqAccSave(id,M);await S.db.doc('arqaccok2/'+id).set(Date.now())}catch(e){console.warn('[acesso arquivado]',e)}
     await Promise.all([...Object.keys(S.shared).map(k=>S.db.doc('teams/'+k).delete()),...Object.keys(S.evals).map(k=>S.db.doc('evals/'+k).delete()),...Object.keys(S.pub).filter(k=>k!=='acessos').map(k=>S.db.doc('public/'+k).delete()),...Object.keys(S.msgs).map(k=>S.db.doc('msgs/'+k).delete()),...Object.keys(S.codes||{}).map(k=>S.db.doc('codes/'+k).delete()),...Object.keys(S.ativ||{}).map(k=>S.db.doc('ativ2/'+k).delete()),...Object.keys(S.pcodes||{}).map(k=>S.db.doc('pcodes/'+k).delete()),...['mt','resumo','fp'].map(k=>S.db.doc(k).delete().catch(()=>{}))]);S.mt={};S.resumo={};S.fp={};S.codes={};S.ativ={};S.pcodes={};
     S.shared={};S.evals={};S.pub={};S.msgs={};S.arqIdx[id]=idx}
   else{LS.arq[id]=data;LS.arqIdx[id]=idx;LS.arqTxt[id]=tx;LS.evals={};LS.pub={};LS.msgs={}}
   LS.teams={};LS.my=[];saveLS();S.arq[id]=data;await saveCfg(next);return id}
+/* ---- acesso aos projetos de edições encerradas: arqacc/{e-mail}/{edição}/{equipe} = papel (m integrante, g gestor, a avaliador) ---- */
+const ARQ_PRI={l:4,m:3,g:2,a:1},ARQ_ROLE={l:'Líder da equipe',m:'Integrante da equipe',g:'Gestor da organização',a:'Avaliador'};
+const ldIdx=t=>{const i=+(t?.info?.lider??0);return Number.isInteger(i)&&i>=0?i:0};
+const nomeN=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+async function arqAccSources(id,tt,live){const M={},tids=Object.keys(tt||{}),add=(k,tid,r)=>{if(!k||!tid)return;k=String(k).toLowerCase();const o=(M[k]||={});if(!o[tid]||ARQ_PRI[r]>ARQ_PRI[o[tid]])o[tid]=r};
+  const get=async p=>{try{const r=await S.db.doc(p).get();return r.exists?(r.data()||{}):{}}catch(e){return{}}};
+  /* integrantes: lista de acesso da equipe (edição aberta) */
+  tids.forEach(tid=>Object.keys((live||{})[tid]?.acl||{}).forEach(k=>add(k,tid,'m')));
+  /* líder (edição aberta): e-mail do integrante escolhido como líder no cadastro */
+  tids.forEach(tid=>{const lt=(live||{})[tid];if(!lt)return;const ms=(lt.info?.membros||[]).filter(m=>(m.nome||'').trim()),m=ms[ldIdx(lt)]||ms[0];if(m&&isEmail(m.email))add(ekey(m.email),tid,'l')});
+  const hN={};
+  /* integrantes: quem trabalhou no projeto (registro de atividades) */
+  for(const tid of tids){const h=await get('hist/'+tid);Object.values(h).forEach(e=>{if(e&&e.by&&String(e.by).includes('@')){add(e.by,tid,'m');const n=nomeN(e.nome);if(n)((hN[tid]||={})[n]||=new Set()).add(String(e.by).toLowerCase())}})}
+  /* integrantes: nome do cadastro igual ao nome na lista da turma */
+  const ro=S.roster&&Object.keys(S.roster).length?S.roster:await get('roster'),byN={};Object.entries(ro).forEach(([k,v])=>{const n=nomeN(v&&v.nome);if(n)(byN[n]||=[]).push(k)});
+  tids.forEach(tid=>(tt[tid]?.info?.membros||[]).forEach(m=>{const l=byN[nomeN(m&&m.nome)];if(l&&l.length===1)add(l[0],tid,'m')}));
+  /* líder (edições já encerradas): nome do líder no cadastro arquivado, pelo registro de atividades ou pela lista da turma */
+  tids.forEach(tid=>{if(Object.values(M).some(o=>o[tid]==='l'))return;const ms=(tt[tid]?.info?.membros||[]).filter(m=>(m.nome||'').trim()),m=ms[ldIdx(tt[tid])]||ms[0];if(!m)return;const n=nomeN(m.nome),hs=hN[tid]?.[n],l=byN[n];
+    if(hs&&hs.size===1)add([...hs][0],tid,'l');else if(l&&l.length===1)add(l[0],tid,'l')});
+  /* gestores */
+  const gi=await get('gidx');Object.entries(gi).forEach(([k,m])=>Object.keys(m||{}).forEach(tid=>{if(tids.includes(tid))add(k,tid,'g')}));
+  const ge=await get('gest');Object.entries(ge).forEach(([k,g])=>Object.keys(g?.teams||{}).forEach(tid=>{if(tids.includes(tid))add(k,tid,'g')}));
+  /* avaliadores: equipes designadas (sem designação = todas) */
+  const av=await get('aval');Object.entries(av).forEach(([k,a])=>{const l=avTeamsOf(a);(l||tids).forEach(tid=>{if(tids.includes(tid))add(k,tid,'a')})});
+  return M}
+async function arqAccSave(id,M){let n=0;const T={};
+  for(const [k,m] of Object.entries(M)){let old={};try{const r=await S.db.doc('arqacc/'+k+'/'+id).get();old=r.exists?(r.data()||{}):{}}catch(e){}
+    const v=Object.assign({},old);Object.entries(m).forEach(([tid,r])=>{if(!v[tid]||ARQ_PRI[r]>ARQ_PRI[v[tid]])v[tid]=r});
+    await S.db.doc('arqacc/'+k+'/'+id).set(v);n++;Object.entries(v).forEach(([tid,r])=>{(T[tid]||={})[k]=r})}
+  for(const [tid,m] of Object.entries(T)){try{await S.db.doc('arqacct/'+tid).update(m)}catch(e){try{await S.db.doc('arqacct/'+tid).set(m)}catch(e2){}}}
+  return n}
+async function arqAccFix(only){const ids=only?[only]:Object.keys(arqIdx());const pes=new Set();
+  for(const id of ids){const a=await loadArq(id);if(!a?.teams)continue;const M=await arqAccSources(id,a.teams,{});Object.keys(M).forEach(k=>pes.add(k));await arqAccSave(id,M);await S.db.doc('arqaccok2/'+id).set(Date.now()).catch(()=>{})}
+  S.arqAccN=pes.size;return pes.size}
+async function arqAccAuto(){if(S.arqAccRun||!S.isProf||!S.db||!Object.keys(arqIdx()).length)return;S.arqAccRun=1;
+  let ok={};try{const r=await S.db.doc('arqaccok2').get();ok=r.exists?(r.data()||{}):{}}catch(e){S.arqAccRun=0;return}
+  const falta=Object.keys(arqIdx()).filter(id=>!ok[id]);if(!falta.length)return;let n=0;for(const id of falta){try{n+=await arqAccFix(id)}catch(e){}}
+  if(n)toast(`Acesso aos projetos de edições encerradas liberado (${n} acesso${n>1?'s':''} de alunos, gestores e avaliadores).`)}
+function arqAccLoad(){if(S.arqAccPoll||!S.db||!AU.user||S.isProf)return;S.arqAccPoll=1;
+  pollDoc('arqacc/'+ekey(myEmail()),async v=>{S.myArq=v||{};if(Object.keys(S.myArq).length){if(!Object.keys(arqIdx()).length){try{const r=await S.db.doc('arquivo_idx').get();S.arqIdx=r.exists?objs(r.data()):{}}catch(e){}}
+    if(S.view==='equipe'&&!S.full&&!S.isAval&&!S.isGest)S.view='meus'}softRender()},300000)}
+const myArqN=()=>Object.values(S.myArq||{}).reduce((a,m)=>a+Object.keys(m||{}).length,0);
+function arqBanner(){const n=myArqN();if(!n||S.isProf)return'';return`<div class="note info" style="margin-bottom:12px"><div class="row spread" style="align-items:center"><span>Você tem <b>${n} projeto${n>1?'s':''} de edições encerradas</b>. Eles continuam disponíveis para leitura e download. Só o líder da equipe e o professor podem alterá-los.</span><button class="btn sm" data-act="view" data-v="meus">Ver meus projetos encerrados</button></div></div>`}
+function vMeus(){if(!AU.user)return`<div class="panel"><h3>Meus projetos encerrados</h3><p>Entre com o seu e-mail para ver os projetos das edições encerradas de que você participou.</p></div>`;
+  const L=S.myArq||{},sel=S.mSel;
+  if(S.arqEd)return arqEdView();
+  if(sel&&L[sel.e]&&L[sel.e][sel.t]){S.arqId=sel.e;S.arqTeam=sel.t;let h=vArq();const role=L[sel.e][sel.t];
+    if(role==='l')h=h.replace(ARQ_AVISO_RE,'<button class="btn gold sm" data-act="arq-ed" data-e="'+esc(sel.e)+'" data-t="'+esc(sel.t)+'">Alterar o projeto</button>$&');
+    h=h.replace(/<button class="btn ghost sm" data-act="arq-open" data-id="">Todos os projetos aprovados<\/button><button class="btn ghost sm" data-act="arq-team" data-id="">[^<]*<\/button>/,'<button class="btn ghost sm" data-act="meus-sel" data-e="" data-t="">Voltar para meus projetos encerrados</button>').replace('Projeto aprovado · ','Projeto encerrado · ');
+    if((role==='m'||role==='l')&&S.arq[sel.e]){const x=S.arq[sel.e].teams[sel.t],c=Object.assign({},DEF_CFG,S.arq[sel.e].cfg);
+      if(!(S.parArq||{})[sel.t]){(S.parArq||={})[sel.t]=1;S.db.doc('pareceres/'+sel.t).get().then(r=>{(S.par||={})[sel.t]=r.exists?(r.data()||{}):{};softRender()},()=>{})}
+      else if((S.par||{})[sel.t]&&Object.keys(S.par[sel.t]).length){const o=S.cfgDoc;S.cfgDoc=c;S.arqMode=1;try{h+=tPareceres(x)}finally{S.cfgDoc=o;S.arqMode=0}}}
+    return h}
+  const rows=[];Object.entries(L).forEach(([e,m])=>{const ix=arqIdx()[e]||{};Object.entries(m||{}).forEach(([tid,r])=>{const pj=(ix.proj||[]).find(p=>p.id===tid)||{};rows.push({e,tid,r,ix,pj})})});
+  rows.sort((a,b)=>(+b.ix.at||0)-(+a.ix.at||0));
+  return`<div class="panel"><h3>Meus projetos encerrados</h3>${arqAviso()}<p class="small muted">Projetos das edições já encerradas de que você participou como integrante da equipe, gestor da organização ou avaliador. Você pode ler o projeto completo e baixá-lo em PDF ou Word a qualquer momento.${rows.some(x=>x.r==='m'||x.r==='l')?' Integrantes da equipe também veem os pareceres dos avaliadores.':''}</p></div>
+  ${rows.length?`<div class="mgrid">${rows.map(x=>`<div class="panel mcard"><div class="small muted">${esc(x.ix.edicao||'Edição')} · ${esc(edLab(x.ix.ano??'',x.ix.sem))}</div><h4 style="margin:4px 0 6px">${esc(x.pj.t||'Projeto sem título')}</h4>
+    <dl class="pc-meta"><div><dt>Start-up</dt><dd>${esc(x.pj.s||'—')}</dd></div><div><dt>Organização alvo</dt><dd>${esc(x.pj.o||'—')}</dd></div><div><dt>Sua participação</dt><dd>${ARQ_ROLE[x.r]||''}</dd></div></dl>
+    ${x.pj.ok?'<span class="badge ok">Contemplado</span>':''}
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="meus-sel" data-e="${esc(x.e)}" data-t="${esc(x.tid)}">Abrir o projeto</button><button class="btn ghost sm" data-act="arq-pdf" data-e="${esc(x.e)}" data-id="${esc(x.tid)}">PDF</button><button class="btn ghost sm" data-act="arq-docx" data-e="${esc(x.e)}" data-id="${esc(x.tid)}">Word</button></div></div>`).join('')}</div>`:'<div class="panel"><p class="muted">Nenhum projeto encontrado.</p></div>'}`}
+/* ---- alteração de projeto de edição encerrada: só o líder da equipe e o professor ---- */
+const ARQ_AVISO_RE=/<button class="btn sm" data-act="arq-pdf">/;
+function arqAviso(){return`<div class="note warn" style="margin:0 0 12px"><b>Projeto de edição encerrada.</b> Somente o <b>líder da equipe</b> e o <b>professor</b> podem alterar este projeto, se for necessário. Os demais integrantes, gestores, avaliadores e visitantes têm acesso apenas para leitura e download.</div>`}
+async function arqEdSave(id,t,keys){const[,e,tid]=String(id).split('~');const patch={updatedAt:t.updatedAt,arqEdAt:Date.now(),arqEdBy:S.isProf?'prof':ekey(myEmail())};keys.forEach(k=>{if(k!=='acl')patch[k]=clone(t[k])});
+  try{await S.db.doc('arquivo/'+e+'/teams/'+tid).update(patch);if(S.arq[e]?.teams)S.arq[e].teams[tid]=Object.assign(clone(t),{id:tid});
+    const ix=arqIdx()[e],i=(ix?.proj||[]).findIndex(p=>p.id===tid);if(i>=0){const pj=ix.proj[i],nv={t:String(t.p1||'').trim(),s:t.info?.startup||'',o:t.info?.org||'',r:!!String(t.p2||'').trim()};
+      if(nv.t!==pj.t||nv.s!==pj.s||nv.o!==pj.o||nv.r!==pj.r){const np=Object.assign({},pj,nv);await S.db.doc('arquivo_idx/'+e+'/proj/'+i).set(np).catch(()=>{});ix.proj[i]=np}}
+    setSave('ok')}catch(er){setSave('err');toast('Não foi possível salvar. Confira se as regras do Firebase estão atualizadas.')}}
+function arqEdView(){const E=S.arqEd,t=E.t,a=S.arq[E.e]||{};
+  return`<div class="row" style="margin-bottom:12px"><button class="btn sm" data-act="arq-ed-end">Concluir alterações</button></div>
+  <div class="note warn" style="margin:0 0 12px"><b>Alterando projeto de edição encerrada · ${esc(a.edicao||'')} ${esc(edLab(a.ano??'',a.sem))}.</b> Somente o líder da equipe e o professor podem fazer isso. As alterações são salvas automaticamente e aparecem para todos em Projetos aprovados e em Meus projetos encerrados.</div>
+  <div class="panel pchead"><div class="pc-lab">Projeto encerrado</div><h2 style="margin:4px 0 6px">${esc(t.p1||'Projeto sem título')}</h2><dl class="pc-meta"><div><dt>Start-up</dt><dd>${esc(t.info?.startup||'—')}</dd></div><div><dt>Organização alvo</dt><dd>${esc(t.info?.org||'—')}</dd></div></dl></div>
+  ${tProjeto(t)}`}
+function pArqAcc(){return`<div class="panel"><h3>Acesso aos projetos de edições encerradas</h3><p class="small">Quando você encerra uma edição, integrantes, gestores e avaliadores de cada projeto continuam com acesso de leitura a ele (projeto completo, PDF e Word) em <b>Meus projetos encerrados</b>. Os integrantes também continuam vendo os pareceres. Para as edições encerradas antes desta versão, o acesso é reconstruído a partir do registro de atividades, da lista da turma e dos cadastros de gestores e avaliadores.</p>
+  <button class="btn ghost sm" data-act="arqacc-fix">Atualizar acessos das edições encerradas</button>${S.arqAccN!=null?` <span class="small muted">${S.arqAccN} pessoa${S.arqAccN===1?'':'s'} com acesso.</span>`:''}</div>`}
 /* ---- dados derivados: resumo (dashboard), impressão digital (similaridade) e índice aluno->equipe ---- */
 const stab=v=>Array.isArray(v)?'['+v.map(stab).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stab(v[k])).join(',')+'}':JSON.stringify(v);
 function prune(v){if(Array.isArray(v)){const a=v.map(prune).filter(x=>x!==undefined);return a.length?a:undefined}if(v&&typeof v==='object'){const o={};for(const k in v){const x=prune(v[k]);if(x!==undefined)o[k]=x}return Object.keys(o).length?o:undefined}return v==null||v===''?undefined:v}
@@ -947,11 +1024,13 @@ async function syncMt(id,prev,now){if(!(S.auth&&S.db))return;for(const k in now)
 function peers(){if(!(S.auth&&!S.isProf))return teams();const o={};Object.entries(S.resumo||{}).forEach(([id,r])=>{if(r&&typeof r==='object'){const x=clone(r);x.id=id;x._r=1;o[id]=norm(x)}});return Object.assign(o,teams())}
 const q={};function queue(path,fn){q[path]=(q[path]||Promise.resolve()).then(fn);return q[path]}
 const dirty={};let saveT;
-function markDirty(id,key){(dirty[id]??=new Set()).add(key);if(S.auth&&key==='info'){const t1=T(id);if(t1){(S.aclPrev??={})[id]??=clone(t1.acl||{});t1.acl=aclOf(t1,true);dirty[id].add('acl')}}{const t0=T(id);if(t0&&!['chk','envio','final','code','projAt','homol','alertas'].includes(key)){t0.projAt=Date.now();dirty[id].add('projAt')}}setSave('pend');clearTimeout(saveT);saveT=setTimeout(flush,1100)}
+function markDirty(id,key){(dirty[id]??=new Set()).add(key);if(S.auth&&key==='info'&&!String(id).startsWith('arq~')){const t1=T(id);if(t1){(S.aclPrev??={})[id]??=clone(t1.acl||{});t1.acl=aclOf(t1,true);dirty[id].add('acl')}}{const t0=T(id);if(t0&&!['chk','envio','final','code','projAt','homol','alertas'].includes(key)){t0.projAt=Date.now();dirty[id].add('projAt')}}setSave('pend');clearTimeout(saveT);saveT=setTimeout(flush,1100)}
 function setSave(s){S.save=s;renderStatus()}
 async function flush(){const flushed={},fl0=false;
   for(const id of Object.keys(dirty)){const keys=[...dirty[id]];if(!keys.length)continue;if(keys.some(k=>SIMK.some(x=>x[0]===k)))flushed[id]=1;const t=T(id);dirty[id]=new Set();if(!t)continue;
-    t.updatedAt=Date.now();try{histRecord(id,keys)}catch(e){}
+    t.updatedAt=Date.now();
+    if(String(id).startsWith('arq~')){delete flushed[id];await arqEdSave(id,t,keys);continue}
+    try{histRecord(id,keys)}catch(e){}
     if(isLocalTeam(id)||!S.db){saveLS();recordAtiv(id,keys);continue}
     const patch={updatedAt:t.updatedAt};keys.forEach(k=>patch[k]=clone(t[k]));
     try{await queue('teams/'+id,()=>S.db.doc('teams/'+id).update(patch));recordAtiv(id,keys);if(S.auth){if(patch.acl&&S.aclPrev?.[id]){const pv=S.aclPrev[id];delete S.aclPrev[id];syncMt(id,pv,t.acl||{})}syncDerived(id)}}
@@ -1060,7 +1139,7 @@ async function accEstimate(){const DAY=864e5,dk=t=>new Date(t-4*36e5).toISOStrin
   const r2=rate||ACC_RATE;let sem=0,semU=0,semT=0;Object.keys(created).forEach(tid=>{if(ut[tid])return;const ini=Math.max(created[tid]||PSTART,PSTART),f=Math.min(fim[tid]||now,now);if(f<=ini)return;semT++;semU+=memb[tid];sem+=memb[tid]*((f-ini)/DAY)*r2});
   return{hist:pairs.size,users:users.size,rate,pre:Math.round(pre),preUsers,hs,sem:Math.round(sem),semU,semT,rateDef:!rate,total:pairs.size+Math.round(pre)+Math.round(sem),teams:Object.keys(ut).length}}
 const ACC_RATE=2/7; /* média padrão quando não há registro: 2 acessos por aluno por semana */
-function subscribe(){const db=S.db;accStart();if(S.auth&&S.full&&!S.isProf){subStudent();return}if(S.auth&&S.isAval){subAval();return}if(S.auth&&S.isGest){subGest();return}if(S.auth&&!S.full){
+function subscribe(){const db=S.db;accStart();arqAccLoad();if(S.auth&&S.full&&!S.isProf){subStudent();return}if(S.auth&&S.isAval){subAval();return}if(S.auth&&S.isGest){subGest();return}if(S.auth&&!S.full){
     db.doc('config/edital').onSnapshot(s=>{S.cfgDoc=s.exists?clone(s.data()):null;S.cfgReady=true;if(S.draft&&!S.draftDirty)S.draft=null;softRender()},dbErr);
     db.collection('public').onSnapshot(s=>{const m={};s.docs.forEach(d=>{if(d.id!=='acessos')m[d.id]=clone(d.data())});S.pub=m;softRender()},dbErr);
     db.collection('arquivo_idx').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=clone(d.data()));S.arqIdx=m;softRender()},dbErr);
@@ -1089,7 +1168,7 @@ async function saveFile(name,text){
 function phase(c=cfg()){const n=new Date(),a=D(c.dtInscricao,c.hrInscricao),b=D(c.dtDefesa,c.hrDefesaIni),e=D(c.dtFinal,'23:59');
   return n<a?'elab':n<b?'analise':n<=e?'revisao':'fim'}
 const aguarda=t=>!!(t&&t.envio&&!t.homol);
-const canEditProj=()=>S.isProf||(!aguarda(cur())&&(!cfg().travar||['elab','revisao'].includes(phase())));
+const canEditProj=()=>(S.arqEd&&S.teamId===S.arqEd.id)||S.isProf||(!aguarda(cur())&&(!cfg().travar||['elab','revisao'].includes(phase())));
 function newTeamObj(){return{id:uid(),createdAt:Date.now(),updatedAt:Date.now(),code:'',info:{org:'',startup:'',area:'',membros:[{nome:'',email:''},{nome:'',email:''}]},
   chk:{},p1:'',p2:'',p3:{},p4:'',p5:{geral:'',metas:['','','']},p6:'',p7:'',p8:{m1:[],m2:[],m3:[]},p9:[],p10:[],p11:'',p12:[],p13:'',p14:'',orc:[],refs:'',m2:{link:'',s:{}},envio:null,final:null}}
 const arr=x=>Array.isArray(x)?x.filter(v=>v!=null):x&&typeof x==='object'?Object.values(x):[];
@@ -1303,15 +1382,15 @@ function tableEd(key,cols,rows,dis,max,unit){return`<div class="scroll"><table c
  </tbody></table></div>${rows.length?'':'<p class="muted small">Nenhuma linha ainda.</p>'}${dis?'':max&&rows.length>=max?`<p class="small muted" style="margin-top:8px">Limite de ${max} ${({gestores:'gestores(as)'})[unit]||unit||'linhas'} atingido.</p>`:`<button class="btn ghost sm" data-act="addrow" data-key="${key}" style="margin-top:8px">Adicionar ${({integrantes:'integrante',gestores:'gestor(a)'})[unit]||'linha'}</button>`}`}
 
 /* ============ cabeçalho e navegação ============ */
-function renderStatus(){const c=cfg();if(S.isProf&&S.acc&&!S.accAuto)setTimeout(accAutoBase,0);
+function renderStatus(){const c=cfg();if(S.isProf&&S.acc&&!S.accAuto)setTimeout(accAutoBase,0);if(S.isProf&&S.db&&!S.arqAccRun&&Object.keys(S.arqIdx||{}).length)setTimeout(arqAccAuto,3000);
   document.title='Mostra de Projetos Solidários '+(c.ano||'');
   const mode=!S.ready?'Conectando…':S.fb?(S.fbOk===false?'Sem conexão com o banco de dados':'Banco de dados conectado'):S.db?(S.readOnly?'Somente leitura; suas edições ficam neste navegador':'Banco compartilhado ativo'):'Modo local: dados só neste navegador';
   const sv={ok:'Tudo salvo',pend:'Salvando…',err:'Falha ao salvar; tentando de novo'}[S.save];
   $('#h-status').innerHTML=`<button class="acc-pill" data-act="acc-info" title="Número de acessos à plataforma">${ic('folha')}<span>Número de acessos: <b>${accTotal()!=null?accTotal().toLocaleString('pt-BR'):'…'}</b></span></button><br><b>${esc(mode)}</b><br>${esc(sv)}${S.auth?`<br>${AU.user?`${esc(myEmail())} <button class="lnk" data-act="lg-out">Sair</button>`:'<button class="lnk" data-act="go-login">Entrar</button>'}`:''}`}
-function renderNav(){const items=S.isProf?[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe e dos gestores'],['arq','Projetos aprovados']]:S.isGest&&!S.isAval?[['edital','Edital'],['gest','Área da organização']]:S.isAval?[['edital','Edital'],['aval','Área dos avaliadores']]:[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe e dos gestores'],['arq','Projetos aprovados']];if(!items.some(i=>i[0]==='aval'))items.push(['aval','Área dos avaliadores']);if(S.isProf||(S.fb&&!S.auth))items.push(['prof','Área do professor']);
+function renderNav(){const items=S.isProf?[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe e dos gestores'],['arq','Projetos aprovados']]:S.isGest&&!S.isAval?[['edital','Edital'],['gest','Área da organização']]:S.isAval?[['edital','Edital'],['aval','Área dos avaliadores']]:[['edital','Edital'],['dash','Dashboard'],['equipe','Área da equipe e dos gestores'],['arq','Projetos aprovados']];if(!items.some(i=>i[0]==='aval'))items.push(['aval','Área dos avaliadores']);if(!S.isProf&&myArqN())items.splice(1,0,['meus','Meus projetos encerrados']);if(S.isProf||(S.fb&&!S.auth))items.push(['prof','Área do professor']);
   $('#nav').innerHTML=items.map(([k,l])=>`<button data-act="view" data-v="${k}" ${S.view===k?'aria-current="page"':''}>${ic(NAVI[k])}<span>${l}</span></button>`).join('')}
 function render(){renderStatus();renderNav();const a=$('#app');const y=window.scrollY,keepS=['.avdoc','.avside'].map(q=>{const n=$(q);return n?n.scrollTop:null});
-  if(S.isAval&&!['edital','aval'].includes(S.view))S.view='aval';if(S.isGest&&!S.isAval&&!['edital','gest'].includes(S.view))S.view='gest';a.innerHTML=S.view==='gest'&&S.isGest?vGest():S.view==='aval'?vAval():S.view==='prof'&&S.isProf?vProf():S.view==='equipe'?vEquipe():S.view==='arq'?vArq():S.view==='dash'?vDash():vEdital();window.scrollTo(0,y);['.avdoc','.avside'].forEach((q,i)=>{const n=$(q);if(n&&keepS[i]!=null)n.scrollTop=keepS[i]});hydrate();profLock();stuLock();fixFiles()}
+  if(S.isAval&&!['edital','aval','meus'].includes(S.view))S.view='aval';if(S.isGest&&!S.isAval&&!['edital','gest','meus'].includes(S.view))S.view='gest';a.innerHTML=(['equipe','gest','aval'].includes(S.view)?arqBanner():'')+(S.view==='meus'?vMeus():S.view==='gest'&&S.isGest?vGest():S.view==='aval'?vAval():S.view==='prof'&&S.isProf?vProf():S.view==='equipe'?vEquipe():S.view==='arq'?vArq():S.view==='dash'?vDash():vEdital());window.scrollTo(0,y);['.avdoc','.avside'].forEach((q,i)=>{const n=$(q);if(n&&keepS[i]!=null)n.scrollTop=keepS[i]});hydrate();profLock();stuLock();fixFiles()}
 
 function fixFiles(){$$('#app input[type=file]').forEach(fi=>{if(fi.hidden||fi.dataset.fx)return;fi.dataset.fx=1;fi.style.display='none';const w=document.createElement('span');w.className='fileline';
   w.innerHTML=`<button type="button" class="btn ghost sm">${fi.multiple?'Escolher arquivos':'Escolher arquivo'}</button><span class="small muted">Nenhum arquivo escolhido</span>`;fi.after(w);
@@ -1353,7 +1432,7 @@ Object.assign(ICP,{
  folha:'<path d="M4.5 19.5C4.5 9.5 10.5 4.5 20 4.5c0 9.5-5.5 15-15.5 15z"/><path d="M4.5 19.5 14 10"/>',
  peixe:'<path d="M3 12c3-5 10-6 14-2l4-3v10l-4-3c-4 4-11 3-14-2z"/><circle cx="8" cy="11.3" r=".9"/>'});
 const ic=n=>ICP[n]?`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICP[n]}</svg>`:'';
-const NAVI={edital:'vitoria',dash:'samauma',equipe:'canoa',arq:'acai',prof:'palafita',aval:'heliconia',gest:'canoa'};
+const NAVI={meus:'peixe',edital:'vitoria',dash:'samauma',equipe:'canoa',arq:'acai',prof:'palafita',aval:'heliconia',gest:'canoa'};
 const TABI={org:'msg',gests:'users',qual:'checks',pareceres:'star',avals:'star',turma:'users',hist:'clock',cadastro:'card',checklist:'checks',part:'pie',projeto:'pen',m2:'slides',doc:'send',sim:'scan',msgs:'msg',cfg:'sliders',equipes:'users',aval:'star',res:'trophy',leg:'book',fim:'flag',dados:'db'};
 function kpiIcon(l){l=l.toLowerCase();return ic(/equipes|integrantes/.test(l)?'users':/inscri/.test(l)?'check':/roteiro/.test(l)?'pen':/checklist/.test(l)?'checks':/solicitado/.test(l)?'coins':/contrapartida/.test(l)?'heart':/fora das regras/.test(l)?'alert':/prazo/.test(l)?'cal':/versões finais/.test(l)?'flag':/acessos/.test(l)?'folha':/edições/.test(l)?'samauma':/projetos aprovados/.test(l)?'acai':/contemplados/.test(l)?'vitoria':/organiza/.test(l)?'palafita':/alunos/.test(l)?'canoa':/valor/.test(l)?'coins':'folha')}
 /* planta que cresce com o projeto: 0 semente, 1 broto, 2 muda, 3 árvore, 4 árvore florida */
@@ -1506,17 +1585,18 @@ function rulesObj(){const em=PROF_EMAILS.map(e=>e.toLowerCase());
   const AVALL="("+AVAL+" && !root.child('mostra_ps_prof/aval/' + "+K+" + '/teams').exists())";
   const AVT=tid=>"("+AVAL+" && (!root.child('mostra_ps_prof/aval/' + "+K+" + '/teams').exists() || root.child('mostra_ps_prof/aval/' + "+K+" + '/teams/' + "+tid+").exists()))";
   const GEST=tid=>"(auth != null && (root.child('mostra_ps/gidx/' + "+K+" + '/' + "+tid+").exists() || root.child('mostra_ps_prof/gest/' + "+K+" + '/teams/' + "+tid+").exists()) && (auth.token.email_verified == true || root.child('mostra_ps_prof/gest/' + "+K+" + '/criado').val() == true))";
+  const LEAD=tid=>"("+SIG+" && root.child('mostra_ps_arq/arqacct/' + "+tid+" + '/' + "+K+").val() == 'l')";
   const MEMB=tid=>"root.child('mostra_ps/teams/' + "+tid+" + '/acl/' + "+K+").exists()";
   return{rules:{".read":false,".write":false,
     mostra_ps:{".read":PROF,".write":PROF,
-      config:{".read":true},public:{".read":true,acessos:{n:{".write":"newData.isNumber() && newData.val() == (data.exists() ? data.val() : 0) + 1"}}},arquivo_idx:{".read":true},legado:{".read":true},arquivo_txt:{".read":TURMA},
+      config:{".read":true},public:{".read":true,acessos:{n:{".write":"newData.isNumber() && newData.val() == (data.exists() ? data.val() : 0) + 1"}}},arquivo_idx:{".read":true,$e:{proj:{$i:{".write":"data.exists() && newData.child('id').val() == data.child('id').val() && "+SIG+" && root.child('mostra_ps_arq/arqacct/' + data.child('id').val() + '/' + "+K+").val() == 'l'"}}}},legado:{".read":true},arquivo_txt:{".read":TURMA},
       resumo:{".read":true,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       fp:{".read":TURMA,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       mt:{$k:{".read":SIG+" && $k == "+K,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}}},
       gidx:{$k:{".read":"auth != null && $k == "+K,$tid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}}},
       gidx_t:{$tid:{".read":TURMA+" && "+MEMB('$tid'),".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+")"}},
       aval_rasc:{$k:{".read":AVAL+" && $k == "+K,".write":AVAL+" && $k == "+K}},
-      pareceres:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$k:{".read":AVT('$tid')+" && ($k == "+K+" || $k == auth.uid)",".write":AVT('$tid')+" && ($k == "+K+" || $k == auth.uid)"}}},
+      pareceres:{$tid:{".read":"("+TURMA+" && "+MEMB('$tid')+") || ("+SIG+" && (root.child('mostra_ps_arq/arqacct/' + $tid + '/' + "+K+").val() == 'm' || root.child('mostra_ps_arq/arqacct/' + $tid + '/' + "+K+").val() == 'l'))",$k:{".read":AVT('$tid')+" && ($k == "+K+" || $k == auth.uid)",".write":AVT('$tid')+" && ($k == "+K+" || $k == auth.uid)"}}},
       avuid:{$k:{".write":AVAL+" && $k == "+K+" && newData.val() == auth.uid"}},
       avq:{$tid:{".read":TURMA+" && "+MEMB('$tid')}},
       teams:{".read":AVALL,$tid:{".read":"("+TURMA+" && data.child('acl/' + "+K+").exists()) || "+GEST('$tid')+" || "+AVT('$tid'),".write":PROF+" || ("+TURMA+" && newData.exists() && (data.exists() ? data.child('acl/' + "+K+").exists() : newData.child('acl/' + "+K+").exists()))",
@@ -1526,7 +1606,7 @@ function rulesObj(){const em=PROF_EMAILS.map(e=>e.toLowerCase());
       msgs:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$mid:{".write":PROF+" || ("+TURMA+" && !data.exists() && "+MEMB('$tid')+" && (newData.child('from').val() == 'team' || newData.child('from').val() == 'sys'))"}}},
       ativ2:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$k:{".write":PROF+" || ("+TURMA+" && $k == "+K+" && "+MEMB('$tid')+")"}}}},
     mostra_ps_prof:{".read":PROF,".write":PROF,roster:{$k:{".read":SIG+" && $k == "+K}},aval:{$k:{".read":"auth != null && $k == "+K}},gest:{$k:{".read":"auth != null && $k == "+K}}},
-    mostra_ps_arq:{".read":PROF,".write":PROF,arquivo:{".read":true},
+    mostra_ps_arq:{".read":PROF,".write":PROF,arquivo:{".read":true,$e:{teams:{$tid:{".write":LEAD('$tid')+" && newData.exists() && newData.child('id').val() == $tid",acl:{".validate":"!newData.exists()"}}}}},arqacc:{$k:{".read":"auth != null && $k == "+K}},
       arquivo_files:{$fid:{".read":true,".write":PROF+" || ("+TURMA+" && (data.exists() ? root.child('mostra_ps/teams/' + data.child('t').val() + '/acl/' + "+K+").exists() : root.child('mostra_ps/teams/' + newData.child('t').val() + '/acl/' + "+K+").exists()))"}},
       hist:{$tid:{".read":TURMA+" && "+MEMB('$tid'),$eid:{".write":PROF+" || ("+TURMA+" && "+MEMB('$tid')+" && (data.exists() ? data.child('by').val() == "+K+" && now - data.child('t0').val() < 7200000 : newData.child('by').val() == "+K+"))",
         ".validate":"newData.hasChildren(['by', 'k', 't0', 't1']) && newData.child('t1').val() <= now + 120000"}}}}}}}
@@ -1719,6 +1799,7 @@ function tCadastro(t){const c=cfg();return`<div class="panel"><h3>Dados da equip
    <label class="f">Área do projeto${sel('info.area',t.info.area,c.areas)}</label></div>
   <div class="small" style="font-weight:600">Integrantes${c.maxMembros?` (até ${c.maxMembros})`:''}</div>
   ${tableEd('info.membros',[{f:'nome',l:'Nome completo'},{f:'email',l:'E-mail'}],t.info.membros,'',S.isProf?0:(+c.maxMembros||0),'integrantes')}
+  ${(()=>{const ms=(t.info.membros||[]).map((m,i)=>[String(i),m.nome||m.email||'Integrante '+(i+1)]).filter(([i])=>((t.info.membros[+i].nome||'').trim()));return ms.length?`<label class="f" style="max-width:420px;margin-top:10px">Líder da equipe<span class="h">Depois que a edição for encerrada, só o líder e o professor podem alterar o projeto.</span>${sel('info.lider',String(t.info.lider??ms[0][0]),ms,{al:'Líder da equipe'})}</label>`:''})()}
   <div class="small" style="font-weight:600;margin-top:18px">Gestor(a) da organização-alvo (até 3)</div>
   <p class="small muted" style="margin:2px 0 6px">Pessoa(s) da organização que acompanham o projeto com a equipe. Informe o e-mail correto: é com ele que o(a) gestor(a) entra na plataforma.</p>
   ${tableEd('info.gestores',[{f:'nome',l:'Nome completo'},{f:'cargo',l:'Cargo ou função'},{f:'email',l:'E-mail'},{f:'tel',l:'Telefone/WhatsApp'}],t.info.gestores,'',3,'gestores')}
@@ -1974,10 +2055,11 @@ const slug=s=>String(s||'equipe').normalize('NFD').replace(/[^\w\s-]/g,'').trim(
 
 /* ============ edições anteriores ============ */
 function vArq(){const idx=Object.entries(arqIdx()).sort((a,b)=>b[1].at-a[1].at);
+  if(S.arqEd&&S.isProf)return arqEdView();
   if(S.arqId){const d=S.arq[S.arqId];if(!d){loadArq(S.arqId).then(x=>{if(!x){toast('Edição não encontrada.');S.arqId=null}render()},()=>{toast('Não foi possível carregar a edição.');S.arqId=null;render()});return'<p class="muted">Carregando edição…</p>'}
     const ts=Object.values(d.teams).sort((a,b)=>a.createdAt-b.createdAt),r=d.pub?.resultado?.rank||d.rank||[];
-    if(S.arqTeam&&d.teams[S.arqTeam]){const t=d.teams[S.arqTeam];return`<div class="row" style="margin-bottom:12px"><button class="btn ghost sm" data-act="arq-open" data-id="">Todos os projetos aprovados</button><button class="btn ghost sm" data-act="arq-team" data-id="">Edição ${esc(edLab(d.ano,d.sem))} completa</button><button class="btn sm" data-act="arq-pdf">Baixar em PDF</button><button class="btn ghost sm" data-act="arq-docx">Baixar em Word</button>${t.pdf?`<button class="btn gold sm" data-act="leg-dl" data-id="${esc(t.pdf.id)}">Versão diagramada em PDF (${fsize(t.pdf.size)})</button>`:''}</div>
-      <div class="panel pchead"><div class="pc-lab">Projeto aprovado · ${esc(edLab(d.ano,d.sem))}</div><h2 style="margin:4px 0 10px">${esc(t.p1||'Projeto sem título')}</h2><dl class="pc-meta"><div><dt>Start-up</dt><dd>${esc(t.info.startup||'—')}</dd></div><div><dt>Organização alvo</dt><dd>${esc(t.info.org||'—')}</dd></div><div><dt>Ano</dt><dd>${esc(edLab(d.ano,d.sem))}</dd></div></dl></div>${(()=>{const cc=Object.assign({},DEF_CFG,d.cfg),hasR=!!String(t.p2||'').trim(),lk=/^https?:/i.test(t.m2?.link||'')?t.m2.link:'',v=S.arqView==='res'&&hasR?'res':'doc';
+    if(S.arqTeam&&d.teams[S.arqTeam]){const t=d.teams[S.arqTeam];return`<div class="row" style="margin-bottom:12px"><button class="btn ghost sm" data-act="arq-open" data-id="">Todos os projetos aprovados</button><button class="btn ghost sm" data-act="arq-team" data-id="">Edição ${esc(edLab(d.ano,d.sem))} completa</button>${S.isProf?`<button class="btn gold sm" data-act="arq-ed" data-e="${esc(S.arqId)}" data-t="${esc(S.arqTeam)}">Alterar o projeto</button>`:''}<button class="btn sm" data-act="arq-pdf">Baixar em PDF</button><button class="btn ghost sm" data-act="arq-docx">Baixar em Word</button>${t.pdf?`<button class="btn gold sm" data-act="leg-dl" data-id="${esc(t.pdf.id)}">Versão diagramada em PDF (${fsize(t.pdf.size)})</button>`:''}</div>
+      ${arqAviso()}<div class="panel pchead"><div class="pc-lab">Projeto aprovado · ${esc(edLab(d.ano,d.sem))}</div><h2 style="margin:4px 0 10px">${esc(t.p1||'Projeto sem título')}</h2><dl class="pc-meta"><div><dt>Start-up</dt><dd>${esc(t.info.startup||'—')}</dd></div><div><dt>Organização alvo</dt><dd>${esc(t.info.org||'—')}</dd></div><div><dt>Ano</dt><dd>${esc(edLab(d.ano,d.sem))}</dd></div></dl></div>${(()=>{const cc=Object.assign({},DEF_CFG,d.cfg),hasR=!!String(t.p2||'').trim(),lk=/^https?:/i.test(t.m2?.link||'')?t.m2.link:'',v=S.arqView==='res'&&hasR?'res':'doc';
    return`<div class="tabs" style="margin:0 0 12px"><button data-act="arq-view" data-v="doc" aria-pressed="${v==='doc'}">Projeto completo</button>${hasR?`<button data-act="arq-view" data-v="res" aria-pressed="${v==='res'}">Projeto resumido</button>`:''}${lk?`<a class="btn gold sm" style="margin-left:6px" href="${esc(lk)}" target="_blank" rel="noopener">Apresentação</a>`:''}</div>
    ${v==='res'?`<div class="panel"><h3>Projeto resumido</h3><p class="small muted">Resumo elaborado pela equipe no Sumário executivo do projeto.</p><dl class="pc-meta" style="margin:10px 0 14px"><div><dt>Projeto</dt><dd>${esc(t.p1||'—')}</dd></div><div><dt>Start-up</dt><dd>${esc(t.info.startup||'—')}</dd></div><div><dt>Organização alvo</dt><dd>${esc(t.info.org||'—')}</dd></div><div><dt>Valor solicitado</dt><dd>${brl(orcSum(t).bf)}</dd></div></dl><div class="resumo-txt">${esc(t.p2).replace(/\n/g,'<br>')}</div></div>`
    :`<div class="scroll"><div class="doc">${docHTML(t,cc)}</div></div>`}`})()}`}
@@ -2360,7 +2442,7 @@ function recEval(it,t,p,H){const alvo=it.secs.length?it.secs:null,ed=H.filter(e=
   return{sc,lab,ed,wa,wr,tA,tN,tO,alvo}}
 const recBar=sc=>`<div class="recbar" title="${sc} de 100"><i style="width:${sc}%;background:${sc>=70?'#2f9e6b':sc>=40?'#e0a72e':'#d0574f'}"></i></div><b>${sc}</b>`;
 const termShow=(it,list)=>{const o=it.txt.match(/[\p{L}\d]+/gu)||[];return list.map(st=>o.find(w=>recNorm(w).startsWith(st))||st)};
-function recPendHTML(t,c){if(S.isProf)return'';const P=Object.entries((S.par||{})[t.id]||{}).filter(([,p])=>p&&p.at).sort((a,b)=>a[1].at-b[1].at);if(!P.length)return'';
+function recPendHTML(t,c){if(S.isProf||S.arqMode)return'';const P=Object.entries((S.par||{})[t.id]||{}).filter(([,p])=>p&&p.at).sort((a,b)=>a[1].at-b[1].at);if(!P.length)return'';
   histLoad(t.id);const h=S.hist?.[t.id]||{};if(h.err)return'';if(!h.data)return'<p class="small muted">Verificando as recomendações ainda não atendidas…</p>';
   const H=Object.values(h.data||{}).filter(e=>e&&e.t1&&e.by!=='prof');let pend=[],feitas=0;
   P.forEach(([,p],i)=>recItems(p).forEach(it=>{const v=recEval(it,t,p,H);if(v.sc<40)pend.push({i,it,v,at:p.at});else feitas++}));
@@ -2431,7 +2513,7 @@ function pAcessos(){const a=S.acc||{},e=S.accEst;return`<div class="panel"><h3>N
    ${e.semT?`• Equipes sem registro de atividades (${e.semT} equipes, ${e.semU} alunos, da criação da equipe até o encerramento da edição): <b>${e.sem.toLocaleString('pt-BR')}</b> acessos estimados${e.rateDef?' com a média padrão de 2 acessos por aluno por semana':' com a mesma média'}.<br>`:''}
    <span class="small muted">É uma estimativa conservadora: conta no máximo um acesso por aluno por dia e não inclui professor, avaliadores, gestores e visitantes.</span></div>`:''}
   <div class="row" style="margin-top:10px;align-items:flex-end"><label class="f" style="max-width:220px;margin:0">Número inicial<input type="number" min="0" step="1" id="acc-base" value="${e?e.total:(+a.base||0)}"></label><button class="btn sm" data-act="acc-set">Usar como número inicial</button></div></div>`}
-function pDados(){return`${S.hosted?'':pSeguro()}${S.db?pAcessos():''}<div class="panel"><h3>Exportar</h3><div class="row"><button class="btn" data-act="exp-all">Baixar cópia completa (.json)</button><button class="btn ghost" data-act="exp-csv">Baixar planilha-resumo (.csv)</button></div><p class="small muted">A cópia completa traz configurações, equipes, notas e publicações; serve de backup e pode ser reimportada.</p></div>
+function pDados(){return`${S.hosted?'':pSeguro()}${S.db?pAcessos()+pArqAcc():''}<div class="panel"><h3>Exportar</h3><div class="row"><button class="btn" data-act="exp-all">Baixar cópia completa (.json)</button><button class="btn ghost" data-act="exp-csv">Baixar planilha-resumo (.csv)</button></div><p class="small muted">A cópia completa traz configurações, equipes, notas e publicações; serve de backup e pode ser reimportada.</p></div>
   <div class="panel"><h3>Importar</h3><p class="small muted">Aceita arquivos de equipe enviados pelos alunos e cópias completas. Equipes com o mesmo identificador são substituídas pela versão do arquivo.</p><input type="file" id="imp" accept=".json,application/json" multiple></div>
   ${S.hosted?'':pConn()}
   <div class="panel"><h3>Como os dados são guardados</h3><p>${S.fb?'Esta página está ligada a um banco de dados na nuvem: o que as equipes salvam aparece aqui em tempo real, em qualquer computador ou celular que abra a página conectada ao mesmo banco.':S.db?'Esta página usa um banco compartilhado: o que as equipes salvam aparece aqui em tempo real. Só escreve no banco quem tem acesso de <strong>Contribuidor</strong> (ou superior) no menu Compartilhar; quem entra apenas como leitor preenche localmente e envia o arquivo da equipe para você importar.':'Sem banco compartilhado nesta sessão: os dados ficam no armazenamento deste navegador. Peça às equipes o arquivo .json e importe acima.'}</p>
@@ -2538,6 +2620,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
           ad.teams[tid].p1=t;ad.teams[tid].info.startup=st;ad.teams[tid].info.org=og;(ad.rank||[]).forEach(r=>{if(r.id===tid){r.titulo=t;r.startup=st;r.org=og}})}}
       S.pedit=null;toast('Dados do projeto corrigidos.')}catch(er){toast('Não foi possível salvar a correção.')}render();break}
   case'acc-info':{await ask({title:`${(accTotal()||0).toLocaleString('pt-BR')} acessos`,body:'Número de vezes que a plataforma foi aberta desde a sua criação (06/10/2026), em qualquer dispositivo. Cada abertura da página conta um acesso. Inclui uma estimativa inicial dos acessos dos alunos antes de o contador existir.',ok:'Fechar',cancel:''});break}
+  case'arq-ed':{const a=await loadArq(d.e),x=a?.teams?.[d.t];if(!x){toast('Projeto não encontrado.');break}const role=(S.myArq||{})[d.e]?.[d.t];if(!S.isProf&&role!=='l'){toast('Só o líder da equipe e o professor podem alterar o projeto.');break}
+    S.arqEd={id:'arq~'+d.e+'~'+d.t,e:d.e,tid:d.t,t:norm(clone(x)),prev:S.teamId,prevView:S.view};S.arqEd.t.id=S.arqEd.id;S.teamId=S.arqEd.id;S.sec='p1';render();window.scrollTo(0,0);break}
+  case'arq-ed-end':{await flush();const E=S.arqEd;if(E){if(S.arq[E.e]?.teams)S.arq[E.e].teams[E.tid]=Object.assign(clone(E.t),{id:E.tid});S.teamId=E.prev||null;S.arqEd=null}toast('Alterações salvas no projeto encerrado.');render();window.scrollTo(0,0);break}
+  case'meus-sel':S.mSel=d.e?{e:d.e,t:d.t}:null;S.arqView='doc';render();window.scrollTo(0,0);break;
+  case'arqacc-fix':{if(!S.isProf||!S.db)break;b.disabled=true;toast('Atualizando os acessos…');try{const n=await arqAccFix();toast(`Acesso liberado para ${n} pessoa${n===1?'':'s'}.`)}catch(e){toast('Não foi possível atualizar. Confira se as regras do Firebase estão atualizadas.')}render();break}
   case'acc-est':{if(!S.isProf||!S.db)break;b.disabled=true;toast('Calculando a partir das atividades dos alunos…');try{S.accEst=await accEstimate()}catch(e){toast('Não foi possível calcular.')}render();break}
   case'acc-set':{if(!S.isProf||!S.db)break;const v=Math.max(0,Math.round(+($('#acc-base')?.value||0)));try{await S.db.doc('public/acessos/base').set(v);S.acc=Object.assign({},S.acc||{},{base:v});toast('Número inicial de acessos definido.');renderStatus()}catch(e){toast('Não foi possível salvar.')}render();break}
   case'arq-pdf':{try{const{x,c}=await arqTeamLoad(d.e||S.arqId,d.id||S.arqTeam);toast('Na janela de impressão, escolha Salvar como PDF (papel A4, margens Nenhuma).');await printDoc(docFile(x,c),docName(x))}catch(er){toast('Não foi possível gerar o PDF.')}break}
